@@ -63,8 +63,12 @@ export default function RegisterPage() {
           "Account created! Check your email inbox for the verification link, then sign in to complete campus onboarding."
         );
       }
-    } catch {
-      setError("Registration failed. Please try again.");
+    } catch (signupError) {
+      setError(
+        signupError instanceof Error
+          ? signupError.message
+          : "Registration failed. Please try again."
+      );
     } finally {
       setLoading(false);
     }

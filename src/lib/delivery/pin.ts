@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 
 function getPinPepper(): string {
-  // Prefer dedicated server secret, fall back to service role key hash on server so PIN hashes remain keyed.
+  // Prefer a dedicated server secret, then the server-only Supabase secret.
   return (
     process.env.DELIVERY_PIN_SECRET ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
     "kampushub-dev-pin-pepper"
   );
 }

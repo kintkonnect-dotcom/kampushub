@@ -171,7 +171,7 @@ export default async function HomePage() {
             <NoticeBanner
               tone="warning"
               title="Environment setup pending"
-              message="Connect NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local and run the SQL migrations to display live database listings."
+              message="Connect NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or legacy NEXT_PUBLIC_SUPABASE_ANON_KEY) in .env.local and run the SQL migrations to display live database listings."
             />
           )}
 
