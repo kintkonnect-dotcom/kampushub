@@ -155,3 +155,25 @@ export const aiDraftSchema = z.object({
 export const aiAssistantSchema = z.object({
   query: z.string().trim().min(2, "Ask a question about KAMPUSHUB or campus listings").max(500),
 });
+
+export const createGroupRoomSchema = z.object({
+  subject: z.string().trim().min(3, "Room name is too short").max(120),
+  description: z.string().trim().max(300).optional().or(z.literal("")),
+  topicType: z
+    .enum(["product", "service", "property", "dispute", "campus_activity", "general"])
+    .default("product"),
+  isPublicRoom: z.boolean().default(true),
+  universityId: z.string().uuid().optional().nullable(),
+});
+
+export const sendGroupOrChatMessageSchema = z.object({
+  body: z.string().trim().min(1, "Message cannot be empty").max(2000),
+  messageType: z.enum(["text", "product_ad", "file"]).default("text"),
+  promotedProductId: z.string().uuid().optional().nullable(),
+});
+
+export const checkoutRequestSchema = z.object({
+  paymentKind: z.enum(["order", "subscription"]),
+  referenceId: z.string().min(1),
+  provider: z.enum(["paystack", "stripe"]).default("paystack"),
+});

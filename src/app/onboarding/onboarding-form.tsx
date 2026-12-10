@@ -113,6 +113,8 @@ export function OnboardingForm({
 
       router.push("/dashboard");
       router.refresh();
+    } catch {
+      setError("Unable to save onboarding details. Please try again.");
     } finally {
       setSaving(false);
     }

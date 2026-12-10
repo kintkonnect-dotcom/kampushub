@@ -94,6 +94,8 @@ export function ProductActions({
         return;
       }
       router.push(`/dashboard/messages/${json.conversationId}`);
+    } catch {
+      setFeedback({ type: "err", text: "Network error while starting conversation." });
     } finally {
       setLoading(null);
     }
@@ -121,6 +123,8 @@ export function ProductActions({
         return;
       }
       router.push(`/dashboard/orders/${json.orderId}`);
+    } catch {
+      setFeedback({ type: "err", text: "Network error while creating order." });
     } finally {
       setLoading(null);
     }
@@ -150,6 +154,8 @@ export function ProductActions({
       setReportReason("");
       setReportDetails("");
       setFeedback({ type: "ok", text: "Report submitted to campus moderation." });
+    } catch {
+      setFeedback({ type: "err", text: "Network error while submitting report." });
     } finally {
       setLoading(null);
     }

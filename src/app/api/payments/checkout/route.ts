@@ -1,0 +1,209 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { getApiAuthContext } from "@/lib/auth/api";
+import { calculateCommissionSplit } from "@/lib/ledger/service";
+import { getPaymentProvider, isPaymentProviderConfigured } from "@/lib/payments";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { checkoutRequestSchema } from "@/lib/validations/schemas";
+
+export async function POST(request: Request) {
+  const auth = await getApiAuthContext();
+  if (auth.errorResponse) return auth.errorResponse;
+  const { ctx } = auth;
+  const admin = createAdminSupabaseClient();
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const parsed = checkoutRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.errors[0]?.message ?? "Invalid checkout payload." },
+      { status: 400 }
+    );
+  }
+
+  const provider = parsed.data.provider;
+  if (!isPaymentProviderConfigured(provider)) {
+    return NextResponse.json(
+      {
+        error:
+          provider === "paystack"
+            ? "PAYSTACK_SECRET_KEY is not configured in environment variables."
+            : "STRIPE_SECRET_KEY is not configured in environment variables.",
+      },
+      { status: 503 }
+    );
+  }
+
+  const origin =
+    request.headers.get("origin") ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "http://localhost:3000";
+
+  const paymentId = crypto.randomUUID();
+  const providerImpl = getPaymentProvider(provider);
+
+  if (parsed.data.paymentKind === "order") {
+    const { data: order } = await admin
+      .from("orders")
+      .select("*, product:products(title)")
+      .eq("id", parsed.data.referenceId)
+      .maybeSingle();
+
+    if (!order || order.buyer_id !== ctx.userId) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+    if (order.payment_status === "paid") {
+      return NextResponse.json({ error: "Order is already paid." }, { status: 400 });
+    }
+
+    const { data: settings } = await admin
+      .from("platform_settings")
+      .select("commission_bps")
+      .eq("id", 1)
+      .maybeSingle();
+
+    const commissionBps = Number(settings?.commission_bps ?? 300);
+    const grossAmountKobo = Number(order.total_amount_kobo);
+    const split = calculateCommissionSplit(Number(order.agreed_amount_kobo), commissionBps);
+
+    const product = Array.isArray(order.product) ? order.product[0] : order.product;
+    const successUrl =
+      provider === "stripe"
+        ? `${origin}/dashboard/orders/${order.id}?provider=stripe&session_id={CHECKOUT_SESSION_ID}`
+        : `${origin}/dashboard/orders/${order.id}?provider=paystack`;
+
+    const session = await providerImpl.createCheckoutSession({
+      paymentId,
+      paymentKind: "order",
+      referenceId: order.id,
+      userId: ctx.userId,
+      customerEmail: ctx.email,
+      title: `KAMPUSHUB Order ${order.order_number}`,
+      description: product?.title ?? "Campus Marketplace Order",
+      amountKobo: grossAmountKobo,
+      currency: "NGN",
+      successUrl,
+      cancelUrl: `${origin}/dashboard/orders/${order.id}?cancelled=1`,
+    });
+
+    await admin.from("payments").insert({
+      id: paymentId,
+      user_id: ctx.userId,
+      order_id: order.id,
+      payment_kind: "order",
+      provider: session.provider,
+      provider_reference: session.providerReference,
+      gross_amount_kobo: grossAmountKobo,
+      commission_bps: commissionBps,
+      commission_kobo: split.commissionKobo,
+      seller_net_kobo: split.sellerNetKobo,
+      currency: "NGN",
+      status: "pending",
+      is_test_mode: session.isTestMode,
+    });
+
+    await admin
+      .from("orders")
+      .update({ payment_status: "pending" })
+      .eq("id", order.id);
+
+    return NextResponse.json({
+      checkoutUrl: session.checkoutUrl,
+      providerReference: session.providerReference,
+      provider: session.provider,
+    });
+  }
+
+  // Subscription checkout
+  const { data: plan } = await admin
+    .from("subscription_plans")
+    .select("*")
+    .eq("id", parsed.data.referenceId)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (!plan) {
+    return NextResponse.json({ error: "Subscription plan not found." }, { status: 404 });
+  }
+
+  if (Number(plan.price_kobo) === 0) {
+    const expiresAt = new Date(Date.now() + Number(plan.duration_days) * 24 * 60 * 60 * 1000).toISOString();
+    const { data: sub } = await admin
+      .from("subscriptions")
+      .insert({
+        user_id: ctx.userId,
+        plan_id: plan.id,
+        status: "active",
+        starts_at: new Date().toISOString(),
+        expires_at: expiresAt,
+      })
+      .select("id")
+      .single();
+
+    return NextResponse.json({ activatedFree: true, subscriptionId: sub?.id });
+  }
+
+  const { data: sub, error: subErr } = await admin
+    .from("subscriptions")
+    .insert({
+      user_id: ctx.userId,
+      plan_id: plan.id,
+      status: "pending_payment",
+    })
+    .select("id")
+    .single();
+
+  if (subErr || !sub) {
+    return NextResponse.json(
+      { error: subErr?.message ?? "Could not create subscription record." },
+      { status: 500 }
+    );
+  }
+
+  const successUrl =
+    provider === "stripe"
+      ? `${origin}/dashboard/subscriptions?provider=stripe&session_id={CHECKOUT_SESSION_ID}`
+      : `${origin}/dashboard/subscriptions?provider=paystack`;
+
+  const session = await providerImpl.createCheckoutSession({
+    paymentId,
+    paymentKind: "subscription",
+    referenceId: sub.id,
+    userId: ctx.userId,
+    customerEmail: ctx.email,
+    title: `KAMPUSHUB ${plan.name} Plan`,
+    description: plan.description,
+    amountKobo: Number(plan.price_kobo),
+    currency: "NGN",
+    successUrl,
+    cancelUrl: `${origin}/dashboard/subscriptions?cancelled=1`,
+  });
+
+  await admin.from("payments").insert({
+    id: paymentId,
+    user_id: ctx.userId,
+    subscription_id: sub.id,
+    payment_kind: "subscription",
+    provider: session.provider,
+    provider_reference: session.providerReference,
+    gross_amount_kobo: Number(plan.price_kobo),
+    commission_bps: 0,
+    commission_kobo: 0,
+    seller_net_kobo: 0,
+    currency: "NGN",
+    status: "pending",
+    is_test_mode: session.isTestMode,
+  });
+
+  return NextResponse.json({
+    checkoutUrl: session.checkoutUrl,
+    providerReference: session.providerReference,
+    provider: session.provider,
+  });
+}

@@ -64,7 +64,7 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
     return isAdmin || user.roles.some((r) => allowed.includes(r));
   };
 
-  const navItems: NavItem[] = [
+  const allNavItems: NavItem[] = [
     { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
     { href: "/marketplace", label: "Browse Marketplace", icon: ShoppingBag },
     { href: "/assistant", label: "AI Campus Assistant", icon: Sparkles },
@@ -99,7 +99,9 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
     { href: "/dashboard/reports", label: "Safety & Reports", icon: Flag },
     { href: "/dashboard/profile", label: "Profile & Verification", icon: User },
     { href: "/dashboard/settings", label: "Settings", icon: Settings },
-  ].filter((item) => hasAny(item.roles));
+  ];
+
+  const navItems: NavItem[] = allNavItems.filter((item) => hasAny(item.roles));
 
   const adminItems: NavItem[] = isAdmin
     ? [

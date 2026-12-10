@@ -99,10 +99,11 @@ BEGIN
     WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'Authenticated upload listing images'
   ) THEN
     CREATE POLICY "Authenticated upload listing images" ON storage.objects
-      FOR INSERT WITH CHECK (
+      FOR INSERT
+      TO authenticated
+      WITH CHECK (
         bucket_id = 'listing-images'
-        AND auth.role() = 'authenticated'
-        AND (storage.foldername(name))[1] = auth.uid()::text
+        AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
       );
   END IF;
 
@@ -111,9 +112,11 @@ BEGIN
     WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'Owners delete own listing images'
   ) THEN
     CREATE POLICY "Owners delete own listing images" ON storage.objects
-      FOR DELETE USING (
+      FOR DELETE
+      TO authenticated
+      USING (
         bucket_id = 'listing-images'
-        AND (storage.foldername(name))[1] = auth.uid()::text
+        AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
       );
   END IF;
 END;

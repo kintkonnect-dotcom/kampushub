@@ -28,6 +28,98 @@ AS $$
   SELECT public.has_role(p_user_id, 'admin');
 $$;
 
+-- Non-exposed schema for internal RLS membership helpers (not exposed via PostgREST Data API)
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC;
+GRANT USAGE ON SCHEMA private TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.is_conversation_participant(p_conversation_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.conversation_participants cp
+    WHERE cp.conversation_id = p_conversation_id
+      AND cp.user_id = (SELECT auth.uid())
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION private.conversation_has_participants(p_conversation_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.conversation_participants cp
+    WHERE cp.conversation_id = p_conversation_id
+  );
+$$;
+
+REVOKE ALL ON FUNCTION private.is_conversation_participant(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_conversation_participant(UUID) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION private.conversation_has_participants(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.conversation_has_participants(UUID) TO authenticated, service_role;
+
+-- Prevent non-admin users from self-modifying privileged profile columns via REST API
+CREATE OR REPLACE FUNCTION public.enforce_profile_column_security()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID;
+BEGIN
+  v_uid := auth.uid();
+
+  IF v_uid IS NULL OR public.is_admin(v_uid) THEN
+    RETURN NEW;
+  END IF;
+
+  IF OLD.is_suspended THEN
+    RAISE EXCEPTION 'Suspended profiles cannot be updated by the user.';
+  END IF;
+
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.email IS DISTINCT FROM OLD.email
+     OR NEW.verified_at IS DISTINCT FROM OLD.verified_at
+     OR NEW.is_suspended IS DISTINCT FROM OLD.is_suspended
+     OR NEW.suspended_reason IS DISTINCT FROM OLD.suspended_reason THEN
+    RAISE EXCEPTION 'Cannot modify privileged profile fields.';
+  END IF;
+
+  IF NEW.verification_status IS DISTINCT FROM OLD.verification_status THEN
+    IF NOT (OLD.verification_status IN ('unverified', 'rejected') AND NEW.verification_status = 'pending') THEN
+      RAISE EXCEPTION 'Cannot self-assign verification status.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_profiles_column_security ON public.profiles;
+CREATE TRIGGER trg_profiles_column_security
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_profile_column_security();
+
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_user
+  ON public.conversation_participants(user_id, conversation_id);
+CREATE INDEX IF NOT EXISTS idx_verification_requests_user
+  ON public.verification_requests(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_requester
+  ON public.bookings(requester_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_provider_or_agent
+  ON public.bookings(provider_or_agent_id, created_at DESC);
+
 -- ============================================================================
 -- 2. AUTH SIGNUP PROFILE TRIGGER
 -- ============================================================================
@@ -193,144 +285,217 @@ CREATE POLICY "Admins manage categories" ON public.categories FOR ALL USING (pub
 CREATE POLICY "Plans viewable by everyone" ON public.subscription_plans FOR SELECT USING (true);
 CREATE POLICY "Admins manage plans" ON public.subscription_plans FOR ALL USING (public.is_admin(auth.uid()));
 
-CREATE POLICY "Settings viewable by authenticated" ON public.platform_settings FOR SELECT USING (auth.role() = 'authenticated');
-CREATE POLICY "Admins manage settings" ON public.platform_settings FOR ALL USING (public.is_admin(auth.uid()));
+CREATE POLICY "Settings viewable by authenticated" ON public.platform_settings FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Admins manage settings" ON public.platform_settings FOR ALL TO authenticated USING (public.is_admin((SELECT auth.uid()))) WITH CHECK (public.is_admin((SELECT auth.uid())));
 
 -- Profiles & roles
 CREATE POLICY "Profiles viewable by everyone" ON public.profiles FOR SELECT USING (true);
 CREATE POLICY "Users update own non-privileged profile" ON public.profiles
-  FOR UPDATE USING (auth.uid() = id OR public.is_admin(auth.uid()));
+  FOR UPDATE
+  TO authenticated
+  USING ((SELECT auth.uid()) = id OR public.is_admin((SELECT auth.uid())))
+  WITH CHECK ((SELECT auth.uid()) = id OR public.is_admin((SELECT auth.uid())));
 
 CREATE POLICY "Roles viewable by everyone" ON public.user_roles FOR SELECT USING (true);
 CREATE POLICY "Users can self-assign non-admin roles" ON public.user_roles
-  FOR INSERT WITH CHECK (
-    auth.uid() = user_id
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    (SELECT auth.uid()) = user_id
     AND role IN ('buyer', 'seller', 'service_provider', 'accommodation_agent', 'delivery_partner', 'university_staff')
   );
 CREATE POLICY "Users can remove own non-admin roles" ON public.user_roles
-  FOR DELETE USING (auth.uid() = user_id AND role <> 'admin');
-CREATE POLICY "Admins manage all roles" ON public.user_roles FOR ALL USING (public.is_admin(auth.uid()));
+  FOR DELETE
+  TO authenticated
+  USING ((SELECT auth.uid()) = user_id AND role <> 'admin');
+CREATE POLICY "Admins manage all roles" ON public.user_roles
+  FOR ALL
+  TO authenticated
+  USING (public.is_admin((SELECT auth.uid())))
+  WITH CHECK (public.is_admin((SELECT auth.uid())));
 
 -- Verification requests
 CREATE POLICY "Users view own verification requests" ON public.verification_requests
-  FOR SELECT USING (auth.uid() = user_id OR public.is_admin(auth.uid()));
+  FOR SELECT
+  TO authenticated
+  USING ((SELECT auth.uid()) = user_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Users submit own verification requests" ON public.verification_requests
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    (SELECT auth.uid()) = user_id
+    AND status = 'pending'
+    AND reviewed_by IS NULL
+    AND review_note IS NULL
+    AND reviewed_at IS NULL
+  );
 CREATE POLICY "Admins review verification requests" ON public.verification_requests
-  FOR UPDATE USING (public.is_admin(auth.uid()));
+  FOR UPDATE
+  TO authenticated
+  USING (public.is_admin((SELECT auth.uid())))
+  WITH CHECK (public.is_admin((SELECT auth.uid())));
 
 -- Products & images
 CREATE POLICY "Active products viewable by everyone" ON public.products
-  FOR SELECT USING (status = 'active' OR auth.uid() = seller_id OR public.is_admin(auth.uid()));
+  FOR SELECT USING (status = 'active' OR (SELECT auth.uid()) = seller_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Sellers create products" ON public.products
-  FOR INSERT WITH CHECK (auth.uid() = seller_id AND public.has_role(auth.uid(), 'seller'));
+  FOR INSERT
+  TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = seller_id AND public.has_role((SELECT auth.uid()), 'seller'));
 CREATE POLICY "Sellers or admins update products" ON public.products
-  FOR UPDATE USING (auth.uid() = seller_id OR public.is_admin(auth.uid()));
+  FOR UPDATE
+  TO authenticated
+  USING ((SELECT auth.uid()) = seller_id OR public.is_admin((SELECT auth.uid())))
+  WITH CHECK ((SELECT auth.uid()) = seller_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Sellers or admins delete products" ON public.products
-  FOR DELETE USING (auth.uid() = seller_id OR public.is_admin(auth.uid()));
+  FOR DELETE
+  TO authenticated
+  USING ((SELECT auth.uid()) = seller_id OR public.is_admin((SELECT auth.uid())));
 
 CREATE POLICY "Product images viewable" ON public.product_images FOR SELECT USING (true);
 CREATE POLICY "Sellers manage own product images" ON public.product_images
-  FOR ALL USING (
-    EXISTS (SELECT 1 FROM public.products p WHERE p.id = product_id AND (p.seller_id = auth.uid() OR public.is_admin(auth.uid())))
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.products p WHERE p.id = product_id AND (p.seller_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid()))))
+  )
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.products p WHERE p.id = product_id AND (p.seller_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid()))))
   );
 
 -- Services & images
 CREATE POLICY "Active services viewable by everyone" ON public.services
-  FOR SELECT USING (status = 'active' OR auth.uid() = provider_id OR public.is_admin(auth.uid()));
+  FOR SELECT USING (status = 'active' OR (SELECT auth.uid()) = provider_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Providers create services" ON public.services
-  FOR INSERT WITH CHECK (auth.uid() = provider_id AND public.has_role(auth.uid(), 'service_provider'));
+  FOR INSERT
+  TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = provider_id AND public.has_role((SELECT auth.uid()), 'service_provider'));
 CREATE POLICY "Providers or admins update services" ON public.services
-  FOR UPDATE USING (auth.uid() = provider_id OR public.is_admin(auth.uid()));
+  FOR UPDATE
+  TO authenticated
+  USING ((SELECT auth.uid()) = provider_id OR public.is_admin((SELECT auth.uid())))
+  WITH CHECK ((SELECT auth.uid()) = provider_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Providers or admins delete services" ON public.services
-  FOR DELETE USING (auth.uid() = provider_id OR public.is_admin(auth.uid()));
+  FOR DELETE
+  TO authenticated
+  USING ((SELECT auth.uid()) = provider_id OR public.is_admin((SELECT auth.uid())));
 
 CREATE POLICY "Service images viewable" ON public.service_images FOR SELECT USING (true);
 CREATE POLICY "Providers manage own service images" ON public.service_images
-  FOR ALL USING (
-    EXISTS (SELECT 1 FROM public.services s WHERE s.id = service_id AND (s.provider_id = auth.uid() OR public.is_admin(auth.uid())))
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.services s WHERE s.id = service_id AND (s.provider_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid()))))
+  )
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.services s WHERE s.id = service_id AND (s.provider_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid()))))
   );
 
 -- Properties & images
 CREATE POLICY "Available properties viewable by everyone" ON public.properties
-  FOR SELECT USING (availability_status <> 'suspended' OR auth.uid() = agent_id OR public.is_admin(auth.uid()));
+  FOR SELECT USING (availability_status <> 'suspended' OR (SELECT auth.uid()) = agent_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Agents create properties" ON public.properties
-  FOR INSERT WITH CHECK (auth.uid() = agent_id AND public.has_role(auth.uid(), 'accommodation_agent'));
+  FOR INSERT
+  TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = agent_id AND public.has_role((SELECT auth.uid()), 'accommodation_agent'));
 CREATE POLICY "Agents or admins update properties" ON public.properties
-  FOR UPDATE USING (auth.uid() = agent_id OR public.is_admin(auth.uid()));
+  FOR UPDATE
+  TO authenticated
+  USING ((SELECT auth.uid()) = agent_id OR public.is_admin((SELECT auth.uid())))
+  WITH CHECK ((SELECT auth.uid()) = agent_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Agents or admins delete properties" ON public.properties
-  FOR DELETE USING (auth.uid() = agent_id OR public.is_admin(auth.uid()));
+  FOR DELETE
+  TO authenticated
+  USING ((SELECT auth.uid()) = agent_id OR public.is_admin((SELECT auth.uid())));
 
 CREATE POLICY "Property images viewable" ON public.property_images FOR SELECT USING (true);
 CREATE POLICY "Agents manage own property images" ON public.property_images
-  FOR ALL USING (
-    EXISTS (SELECT 1 FROM public.properties pr WHERE pr.id = property_id AND (pr.agent_id = auth.uid() OR public.is_admin(auth.uid())))
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.properties pr WHERE pr.id = property_id AND (pr.agent_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid()))))
+  )
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.properties pr WHERE pr.id = property_id AND (pr.agent_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid()))))
   );
 
 -- Conversations, participants, messages, offers (strictly participant-scoped)
 CREATE POLICY "Participants view conversations" ON public.conversations
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM public.conversation_participants cp
-      WHERE cp.conversation_id = id AND cp.user_id = auth.uid()
-    )
-  );
+  FOR SELECT
+  TO authenticated
+  USING (private.is_conversation_participant(conversations.id));
 CREATE POLICY "Authenticated create conversations" ON public.conversations
-  FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (true);
 
 CREATE POLICY "Participants view membership" ON public.conversation_participants
-  FOR SELECT USING (
-    user_id = auth.uid() OR EXISTS (
-      SELECT 1 FROM public.conversation_participants cp
-      WHERE cp.conversation_id = conversation_id AND cp.user_id = auth.uid()
-    )
+  FOR SELECT
+  TO authenticated
+  USING (
+    user_id = (SELECT auth.uid())
+    OR private.is_conversation_participant(conversation_participants.conversation_id)
   );
 CREATE POLICY "Authenticated add participants" ON public.conversation_participants
-  FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.is_admin((SELECT auth.uid()))
+    OR (
+      user_id = (SELECT auth.uid())
+      AND NOT private.conversation_has_participants(conversation_participants.conversation_id)
+    )
+    OR private.is_conversation_participant(conversation_participants.conversation_id)
+  );
 
 CREATE POLICY "Participants read messages" ON public.messages
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM public.conversation_participants cp
-      WHERE cp.conversation_id = conversation_id AND cp.user_id = auth.uid()
-    )
-  );
+  FOR SELECT
+  TO authenticated
+  USING (private.is_conversation_participant(messages.conversation_id));
 CREATE POLICY "Participants send own messages" ON public.messages
-  FOR INSERT WITH CHECK (
-    auth.uid() = sender_id AND EXISTS (
-      SELECT 1 FROM public.conversation_participants cp
-      WHERE cp.conversation_id = conversation_id AND cp.user_id = auth.uid()
-    )
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    (SELECT auth.uid()) = sender_id
+    AND private.is_conversation_participant(messages.conversation_id)
   );
 
 CREATE POLICY "Participants view offers" ON public.offers
-  FOR SELECT USING (
-    proposer_id = auth.uid() OR recipient_id = auth.uid()
-  );
+  FOR SELECT
+  TO authenticated
+  USING (proposer_id = (SELECT auth.uid()) OR recipient_id = (SELECT auth.uid()));
 CREATE POLICY "Participants create offers" ON public.offers
-  FOR INSERT WITH CHECK (
-    auth.uid() = proposer_id AND EXISTS (
-      SELECT 1 FROM public.conversation_participants cp
-      WHERE cp.conversation_id = conversation_id AND cp.user_id = auth.uid()
-    )
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    (SELECT auth.uid()) = proposer_id
+    AND private.is_conversation_participant(offers.conversation_id)
   );
 
 -- Orders, bookings, deliveries, reviews
 CREATE POLICY "Buyers sellers admins view orders" ON public.orders
-  FOR SELECT USING (auth.uid() = buyer_id OR auth.uid() = seller_id OR public.is_admin(auth.uid()));
+  FOR SELECT
+  TO authenticated
+  USING ((SELECT auth.uid()) = buyer_id OR (SELECT auth.uid()) = seller_id OR public.is_admin((SELECT auth.uid())));
 
 CREATE POLICY "Order items viewable by order parties" ON public.order_items
-  FOR SELECT USING (
+  FOR SELECT
+  TO authenticated
+  USING (
     EXISTS (
       SELECT 1 FROM public.orders o
-      WHERE o.id = order_id AND (o.buyer_id = auth.uid() OR o.seller_id = auth.uid() OR public.is_admin(auth.uid()))
+      WHERE o.id = order_id AND (o.buyer_id = (SELECT auth.uid()) OR o.seller_id = (SELECT auth.uid()) OR public.is_admin((SELECT auth.uid())))
     )
   );
 
 CREATE POLICY "Booking parties or admins view bookings" ON public.bookings
-  FOR SELECT USING (auth.uid() = requester_id OR auth.uid() = provider_or_agent_id OR public.is_admin(auth.uid()));
+  FOR SELECT
+  TO authenticated
+  USING ((SELECT auth.uid()) = requester_id OR (SELECT auth.uid()) = provider_or_agent_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Requesters create bookings" ON public.bookings
-  FOR INSERT WITH CHECK (auth.uid() = requester_id);
+  FOR INSERT
+  TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = requester_id AND status = 'pending');
 
 CREATE POLICY "Delivery visibility restricted" ON public.deliveries
   FOR SELECT USING (
@@ -377,16 +542,27 @@ CREATE POLICY "Sellers view own payouts" ON public.payout_records
 
 -- Notifications, reports, audit logs
 CREATE POLICY "Users view own notifications" ON public.notifications
-  FOR SELECT USING (auth.uid() = user_id);
+  FOR SELECT TO authenticated USING ((SELECT auth.uid()) = user_id);
 CREATE POLICY "Users mark own notifications read" ON public.notifications
-  FOR UPDATE USING (auth.uid() = user_id);
+  FOR UPDATE TO authenticated
+  USING ((SELECT auth.uid()) = user_id)
+  WITH CHECK ((SELECT auth.uid()) = user_id);
 
 CREATE POLICY "Reporters and admins view reports" ON public.reports
-  FOR SELECT USING (auth.uid() = reporter_id OR public.is_admin(auth.uid()));
+  FOR SELECT TO authenticated USING ((SELECT auth.uid()) = reporter_id OR public.is_admin((SELECT auth.uid())));
 CREATE POLICY "Users submit reports" ON public.reports
-  FOR INSERT WITH CHECK (auth.uid() = reporter_id);
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    (SELECT auth.uid()) = reporter_id
+    AND status = 'open'
+    AND admin_note IS NULL
+    AND resolved_by IS NULL
+    AND resolved_at IS NULL
+  );
 CREATE POLICY "Admins update reports" ON public.reports
-  FOR UPDATE USING (public.is_admin(auth.uid()));
+  FOR UPDATE TO authenticated
+  USING (public.is_admin((SELECT auth.uid())))
+  WITH CHECK (public.is_admin((SELECT auth.uid())));
 
 CREATE POLICY "Admins view audit logs" ON public.audit_logs
-  FOR SELECT USING (public.is_admin(auth.uid()));
+  FOR SELECT TO authenticated USING (public.is_admin((SELECT auth.uid())));
