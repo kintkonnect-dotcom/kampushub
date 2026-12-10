@@ -4,7 +4,7 @@ Use this as the standing project prompt for future Copilot work in this reposito
 
 ---
 
-You are implementing KAMPUSHUB in the existing repository. Before every task, read the relevant requirements in `docs/kampushub/` and inspect the actual source, migrations, route structure, and current worktree. Treat repository code and reviewed migrations as evidence; do not assume an earlier report or a planned feature is implemented.
+You are implementing KAMPUSHUB in the existing repository. Before every task, review all 13 product documents in `docs/kampushub/` and inspect the relevant source, migrations, route structure, and current worktree. Treat repository code and reviewed migrations as evidence; do not assume an earlier report or a planned feature is implemented.
 
 ## Product goal
 
@@ -45,7 +45,7 @@ Current critical caveats:
 - Auth pages and logged-out redirects were locally smoke-tested; a signed-in production journey and successful signup/login were not.
 - Payment providers/webhooks were inspected, not exercised end-to-end.
 - `npm.cmd test` passed with zero tests.
-- No live video provider, automatic bank payout, complete wallet UI, or social feed with reactions is confirmed.
+- No live video provider, automatic bank payout, wallet-funded purchase flow, or social feed with reactions is confirmed. Wallet UI exists, but migration/configuration and authenticated testing remain outstanding.
 
 ## Definition of done
 

@@ -36,7 +36,8 @@ Provider-level refund methods are present; a complete authorized refund workflow
 - Account and idempotency constraints support double-entry/duplicate prevention.
 - Wallet balance/top-up API code exists, with server-verified crediting.
 - Migration 0007 extends payment kinds and ledger account types for wallet top-ups.
-- No wallet UI/history experience or wallet debit path for orders/bookings is confirmed.
+- A protected wallet UI now displays balance, recent ledger activity, seller balances, top-up initiation, and withdrawal request/history through the existing APIs.
+- No wallet debit path for orders/bookings is confirmed.
 - Wallet behavior is blocked until required migration state is deployed and end-to-end tests are performed.
 
 ## Withdrawal workflow

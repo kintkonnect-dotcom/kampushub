@@ -35,7 +35,7 @@ Present a trustworthy, welcoming Nigerian campus product with a consistent KAMPU
 - Listing cards should clearly show title, price in NGN, condition/category, seller/campus context when available, and safe image fallbacks.
 - Empty results should explain how to broaden search or clear filters.
 - Seller management should separate draft/active/paused states and show only actions the current seller may perform.
-- Do not link users to routes that do not exist. Current verified route inventory has no `/services`, `/accommodation`, `/assistant`, `/admin`, or generic `/dashboard` page.
+- Do not link users to routes that do not exist. Current verified route inventory has no `/services`, `/accommodation`, `/assistant`, `/admin`, or generic `/dashboard` page; `/dashboard/listings` and `/dashboard/wallet` are real routes.
 
 ## Authenticated navigation
 

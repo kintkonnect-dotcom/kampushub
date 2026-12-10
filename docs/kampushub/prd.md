@@ -35,7 +35,7 @@
 | Auth and onboarding | **Partially working.** Auth pages and redirect/error handling were improved and local route smoke-tested. A signed-in end-to-end journey and live schema state remain unverified. |
 | Marketplace | **Partially working.** Product discovery and seller listing management exist; the local marketplace had no listings. Complete order/purchase UI is absent. |
 | Community and messaging | **Partially working.** Conversation/group discussion primitives exist. A feed with posts, comments, and reactions is not implemented. |
-| Payments and wallet | **Partially working / blocked by configuration.** Server-side payment, webhook, and ledger code exists. Wallet UI and end-to-end gateway tests are absent; migration 0007 is unapplied in this workspace. |
+| Payments and wallet | **Partially working / blocked by configuration.** Server-side payment, webhook, ledger code, and a protected wallet UI exist. End-to-end gateway tests are absent; migration 0007 is unapplied in this workspace. |
 | Admin and moderation | **Partially working.** Protected admin APIs exist; a complete admin console does not. No administrator account was assigned by this work. |
 | Services and accommodation | **Partially working.** Schema and booking-related code exist; complete discovery and management journeys are missing. |
 | AI | **Partially working / blocked by configuration.** API code exists, but no dedicated assistant page or verified live Gemini configuration was found. |

@@ -24,12 +24,13 @@ This is a prioritized implementation checklist, not evidence that a task is comp
 - [ ] Confirm Paystack test credentials and webhook secret are configured in the correct Vercel environment without printing values.
 - [ ] Exercise initialize → provider checkout → server verification/webhook → idempotent settlement → user-visible result using a test transaction.
 - [ ] Test invalid signature, wrong amount/currency/reference/metadata, duplicate event, failed payment, and browser redirect without verified payment.
-- [ ] Ensure success/cancel URLs point to existing pages; current payment callbacks reference dashboard paths that are not present in the verified App Router inventory.
+- [ ] Ensure success/cancel URLs point to existing pages; the wallet return route now exists, but order and subscription callbacks still reference missing pages.
 - [ ] Keep Stripe in sandbox/test mode and separately smoke-test its verify/webhook path if credentials and test fixtures are available.
 
 ## P2 — User journeys with incomplete or absent UI
 
-- [ ] Add a wallet interface over existing APIs/ledger only after required migration/configuration and security review; test top-up and balance/history without implying wallet debits support purchases.
+- [x] Add a protected wallet page over existing APIs/ledger. It distinguishes pending verification, seller balances, and simulated payouts; profile-gated actions remain disabled as appropriate.
+- [ ] After migration/configuration is approved, test wallet balance/history, Paystack/Stripe test top-up, server verification, and withdrawal review. Wallet debit for purchases remains unsupported.
 - [ ] Add protected admin/moderation and institution management UI over existing APIs; preserve audit records and role checks.
 - [ ] Complete services and accommodation discovery/management and booking pages; current links to nonexistent routes must stay removed until routes exist.
 - [ ] Decide and scope a community feed (posts/comments/reactions) separately from existing group conversations.
@@ -44,9 +45,9 @@ This is a prioritized implementation checklist, not evidence that a task is comp
 
 ## Release gate
 
-- [ ] `npm.cmd run typecheck`
-- [ ] `npm.cmd run lint`
-- [ ] `npm.cmd run build`
+- [x] `npm.cmd run typecheck`
+- [x] `npm.cmd run lint` (five existing warnings; no errors)
+- [x] `npm.cmd run build`
 - [ ] Focused route and payment tests pass; automated tests exist for critical flows.
 - [ ] Deployment schema/configuration and authorized-account smoke tests are recorded in [log](./log.md).
-- [ ] No secrets, production data changes, migrations, or role changes were made without explicit authorization.
+- [x] No secrets, production data changes, migrations, or role changes were made without explicit authorization.

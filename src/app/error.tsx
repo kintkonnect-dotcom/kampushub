@@ -5,6 +5,7 @@ import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function AppError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
@@ -19,8 +20,14 @@ export default function AppError({
         <AlertTriangle className="mx-auto h-10 w-10 text-amber-600" />
         <h1 className="mt-4 text-2xl font-bold text-slate-900">We couldn’t load this page</h1>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Your session and account data have not been changed. Try again, or return to KAMPUSHUB.
+          The last action may have completed even though this page failed to load. Check before
+          repeating it, or return to KAMPUSHUB.
         </p>
+        {error.digest && (
+          <p className="mt-3 text-xs text-slate-500">
+            Error reference: <code>{error.digest}</code>
+          </p>
+        )}
         <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
           <Button onClick={reset}>Try again</Button>
           <Link

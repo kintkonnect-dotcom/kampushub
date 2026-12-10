@@ -39,7 +39,7 @@ The table `profile_education` is supplied by migration 0007. A missing relation 
 
 ## Route inventory notes
 
-The application has real home, auth, onboarding, marketplace/listing, seller-listing, and API routes. The prior route inventory found no generic `/dashboard`, `/admin`, `/services`, `/accommodation`, or `/assistant` page. Some payment/auth links have historically pointed into dashboard paths; verify each destination before release.
+The application has real home, auth, onboarding, marketplace/listing, seller-listing, wallet, and API routes. There is no generic `/dashboard`, `/admin`, `/services`, `/accommodation`, or `/assistant` page. Some payment/auth links have historically pointed into dashboard paths; verify each destination before release.
 
 ## Environment variable boundaries
 

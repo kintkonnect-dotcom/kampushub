@@ -35,7 +35,7 @@ KAMPUSHUB is a Next.js App Router application using TypeScript, Supabase Auth/Po
 - Confirm payment only through server-side provider verification or signature-validated webhooks.
 - Make settlement idempotent and verify reference, status, amount, currency, and expected metadata before ledger/order state changes.
 - Keep Stripe and Paystack in test mode unless a separate, explicit release approval changes that policy.
-- Support wallet deposit/ledger APIs only when required schema and encryption/configuration prerequisites are deployed.
+- Support wallet deposit/ledger APIs and UI only when required schema and encryption/configuration prerequisites are deployed.
 - Do not claim wallet debits fund orders/bookings or that a payout is real unless implemented and tested.
 
 ### Administration and audit
@@ -66,7 +66,7 @@ KAMPUSHUB is a Next.js App Router application using TypeScript, Supabase Auth/Po
 
 ## Known gaps
 
-- Signed-in auth, signup email delivery, real provider callbacks, and payments have not been end-to-end tested with production-like credentials.
+- Signed-in auth, signup email delivery, wallet actions, real provider callbacks, and payments have not been end-to-end tested with production-like credentials.
 - There are no automated test cases currently reported by `npm.cmd test` (the runner exits successfully with zero tests).
 - Migration state in the deployed Supabase project and actual Vercel environment values are unknown.
-- Admin, wallet, full order, service/property, feed, subscription, and AI user interfaces are incomplete or absent.
+- Admin, full order, service/property, feed, subscription, and AI user interfaces are incomplete or absent. Wallet UI is present but schema/configuration and end-to-end validation remain blocked.

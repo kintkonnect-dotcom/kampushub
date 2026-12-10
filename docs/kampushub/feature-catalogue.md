@@ -33,9 +33,9 @@ Statuses describe repository evidence, not a promise of production availability:
 | Notifications | partially working | Notification table and APIs/actions exist; complete notification center and production behavior are unverified. |
 | Admin/moderation | partially working | Protected admin API supports verification, suspension, reports, withdrawal review, institution and commission actions; no complete admin console exists. |
 | Audit logging | partially working | Audit table and write helpers are used in sensitive flows; coverage and deployed retention/access policies need review. |
-| Wallet balance/top-up/ledger | blocked by configuration | Ledger and wallet APIs use idempotent postings; migration 0007 is unapplied and no wallet UI/end-to-end test exists. |
+| Wallet balance/top-up/ledger | blocked by configuration | Protected wallet UI and APIs use idempotent postings; migration 0007 is unapplied and no authenticated end-to-end test exists. |
 | Wallet-funded orders/bookings | missing | No confirmed wallet debit flow for purchases or bookings. |
-| Withdrawal request/review | blocked by configuration | Atomic reserve, encrypted details, admin approval/rejection and simulated payout code exist; depends on migration 0007 and encryption config. |
+| Withdrawal request/review | blocked by configuration | User request/history UI, atomic reserve, encrypted details, admin approval/rejection and simulated payout code exist; depends on migration 0007 and encryption config. |
 | Real bank payout | missing | No actual payout provider/integration. Existing payout result is explicitly simulated. |
 | Paystack NGN checkout | partially working | Test-mode initialization, server verification, signed webhook, NGN/kobo settlement, and refund provider support exist; no live test transaction performed. |
 | Stripe Sandbox | partially working | Test-only checkout, verification/webhook and provider refund support exist; no test transaction performed. |

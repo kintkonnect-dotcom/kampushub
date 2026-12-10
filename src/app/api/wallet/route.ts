@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
 import { getSellerBalances, getUserWalletBalance } from "@/lib/ledger/service";
 import { getPaymentProvider, isPaymentProviderConfigured } from "@/lib/payments";
+import type { CheckoutSessionResult } from "@/lib/payments/types";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { walletTopupSchema } from "@/lib/validations/schemas";
 
@@ -10,8 +11,20 @@ export async function GET() {
   const auth = await getApiAuthContext();
   if (auth.errorResponse) return auth.errorResponse;
   const { ctx } = auth;
-  const admin = createAdminSupabaseClient();
-  const walletBalanceKobo = await getUserWalletBalance(ctx.userId);
+  let admin: ReturnType<typeof createAdminSupabaseClient>;
+  let walletBalanceKobo: number;
+  try {
+    admin = createAdminSupabaseClient();
+    walletBalanceKobo = await getUserWalletBalance(ctx.userId);
+  } catch (error) {
+    console.error("Wallet ledger lookup failed", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    return NextResponse.json(
+      { error: "Wallet services are unavailable; database setup or server configuration may be pending." },
+      { status: 503 }
+    );
+  }
 
   const accountTypes = [
     "user_wallet",
@@ -65,9 +78,20 @@ export async function GET() {
     });
   }
 
-  const sellerBalances = ctx.roles.includes("seller")
-    ? await getSellerBalances(ctx.userId)
-    : null;
+  let sellerBalances: Awaited<ReturnType<typeof getSellerBalances>> | null = null;
+  if (ctx.roles.includes("seller")) {
+    try {
+      sellerBalances = await getSellerBalances(ctx.userId);
+    } catch (error) {
+      console.error("Seller ledger lookup failed", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      return NextResponse.json(
+        { error: "Seller earnings are temporarily unavailable." },
+        { status: 503 }
+      );
+    }
+  }
 
   return NextResponse.json({
     currency: "NGN",
@@ -122,18 +146,30 @@ export async function POST(request: Request) {
     provider === "stripe"
       ? `${origin}/dashboard/wallet?provider=stripe&session_id={CHECKOUT_SESSION_ID}`
       : `${origin}/dashboard/wallet?provider=paystack`;
-  const session = await getPaymentProvider(provider).createCheckoutSession({
-    paymentId,
-    paymentKind: "wallet_topup",
-    referenceId: paymentId,
-    userId: ctx.userId,
-    customerEmail: ctx.email,
-    title: "KAMPUSHUB Wallet Top-up",
-    amountKobo,
-    currency: "NGN",
-    successUrl,
-    cancelUrl: `${origin}/dashboard/wallet?cancelled=1`,
-  });
+  let session: CheckoutSessionResult;
+  try {
+    session = await getPaymentProvider(provider).createCheckoutSession({
+      paymentId,
+      paymentKind: "wallet_topup",
+      referenceId: paymentId,
+      userId: ctx.userId,
+      customerEmail: ctx.email,
+      title: "KAMPUSHUB Wallet Top-up",
+      amountKobo,
+      currency: "NGN",
+      successUrl,
+      cancelUrl: `${origin}/dashboard/wallet?cancelled=1`,
+    });
+  } catch (error) {
+    console.error("Wallet top-up checkout initialization failed", {
+      provider,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    return NextResponse.json(
+      { error: "Unable to initialize checkout. Check test-mode configuration and try again." },
+      { status: 502 }
+    );
+  }
 
   const admin = createAdminSupabaseClient();
   const { error } = await admin.from("payments").insert({
