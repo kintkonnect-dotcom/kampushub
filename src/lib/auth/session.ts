@@ -71,7 +71,7 @@ export async function requireRole(allowedRoles: UserRole[]): Promise<AuthContext
     (role) => role === "admin" || allowedRoles.includes(role)
   );
   if (!hasPermission) {
-    redirect("/dashboard?error=unauthorized");
+    redirect("/marketplace?error=unauthorized");
   }
   return ctx;
 }
@@ -79,7 +79,7 @@ export async function requireRole(allowedRoles: UserRole[]): Promise<AuthContext
 export async function requireAdmin(): Promise<AuthContext> {
   const ctx = await requireAuth();
   if (!ctx.roles.includes("admin")) {
-    redirect("/dashboard?error=admin_required");
+    redirect("/marketplace?error=admin_required");
   }
   return ctx;
 }

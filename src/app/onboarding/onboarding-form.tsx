@@ -127,7 +127,7 @@ export function OnboardingForm({
         return;
       }
 
-      router.push("/dashboard");
+      router.replace("/auth/continue");
       router.refresh();
     } catch {
       setError("Unable to save onboarding details. Please try again.");

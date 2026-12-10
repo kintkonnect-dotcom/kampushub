@@ -48,9 +48,10 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (user && (pathname === "/login" || pathname === "/register")) {
-    const dashUrl = request.nextUrl.clone();
-    dashUrl.pathname = "/dashboard";
-    return NextResponse.redirect(dashUrl);
+    const continueUrl = request.nextUrl.clone();
+    continueUrl.pathname = "/auth/continue";
+    continueUrl.search = "";
+    return NextResponse.redirect(continueUrl);
   }
 
   return supabaseResponse;

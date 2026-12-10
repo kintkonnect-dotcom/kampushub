@@ -124,7 +124,7 @@ export async function completeOnboardingAction(formData: {
     },
   });
 
-  revalidatePath("/dashboard");
+  revalidatePath("/marketplace");
   revalidatePath("/onboarding");
   return { ok: true };
 }

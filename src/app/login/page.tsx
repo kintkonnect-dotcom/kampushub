@@ -45,7 +45,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/dashboard");
+      router.replace("/auth/continue");
       router.refresh();
     } catch {
       setError("Unable to sign in right now. Please try again.");
