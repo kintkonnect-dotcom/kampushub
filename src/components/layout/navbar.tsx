@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Menu,
   ShoppingBag,
+  Wallet,
   Wrench,
   X,
 } from "lucide-react";
@@ -69,6 +70,20 @@ export function Navbar({ user }: NavbarProps) {
                 </Link>
               );
             })}
+            {user && (
+              <Link
+                href="/dashboard/wallet"
+                className={cn(
+                  "flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                  pathname.startsWith("/dashboard/wallet")
+                    ? "bg-slate-100 text-[#0f2942]"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                )}
+              >
+                <Wallet className="h-4 w-4 text-[#0d9488]" />
+                Wallet
+              </Link>
+            )}
           </nav>
         </div>
 
@@ -118,6 +133,16 @@ export function Navbar({ user }: NavbarProps) {
               </Link>
             );
           })}
+          {user && (
+            <Link
+              href="/dashboard/wallet"
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Wallet className="h-4 w-4 text-[#0d9488]" />
+              Wallet
+            </Link>
+          )}
           <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
             {user ? (
               <Link

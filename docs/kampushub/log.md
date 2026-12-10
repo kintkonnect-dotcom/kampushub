@@ -1,0 +1,36 @@
+# KAMPUSHUB Change and Verification Log
+
+## 2026-12-10 — Product specification and implementation audit
+
+**Scope:** Read repository package scripts, routes, auth/session code, payment and withdrawal APIs, admin API, Supabase clients, environment-variable names, and migrations `0001`–`0007`. No application source or SQL was changed in this documentation task.
+
+**Verified repository facts**
+
+- `package.json` provides `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run build`, and `npm.cmd test`.
+- The App Router has home, auth, onboarding, marketplace/listing, seller-listing, and API routes. No generic `/dashboard`, `/admin`, `/services`, `/accommodation`, or `/assistant` page was found in the prior route inventory.
+- Supported roles in the current type/schema are buyer, seller, service provider, accommodation agent, delivery partner, university staff, and admin.
+- Paystack and Stripe provider/settlement code is test-mode oriented, server-side verified, webhook-signature checked, and uses an idempotent ledger. It was inspected, not tested with gateway credentials.
+- Wallet and withdrawal API/schema work exists, but no wallet UI or real payout provider was verified. Simulated payouts are explicitly labeled.
+- `profile_education` and institution extensions are in migration 0007. The migration has not been applied by this work; remote schema state is unknown.
+- Migration 0007 replaces the unique institution-name constraint with a `(name, campus_name)` constraint. It drops constraints (not rows); review this behavior against existing production data before applying.
+- `.env.example` contains variable names and blank values only. Actual Vercel secrets/environment values were not inspected.
+- No source match was found for the requested test-admin email or an admin bootstrap mechanism. No role assignment was made.
+- No Claude response or product decision for live-ad/streaming behavior was found; do not invent it.
+
+**Latest recorded validation of the preceding application changes**
+
+- `npm.cmd run typecheck`: passed.
+- `npm.cmd run lint`: passed with five warnings (three image optimization warnings and two unused parameters in the Paystack skeleton file).
+- `npm.cmd run build`: passed; Next.js reported middleware-to-proxy deprecation.
+- `npm.cmd test`: passed but discovered zero tests.
+- Local browser smoke checks showed visible `/`, `/register`, `/login`, and `/marketplace`; logged-out `/auth/continue` and protected onboarding/listing routes redirected as expected. No successful signup, authenticated account flow, or payment was tested.
+- Vercel/Supabase live database state and real configured environment values remain unverified.
+
+**Repository integrity note:** A final Git status/diff attempt in the preceding work was blocked by Windows security flagging `git.exe` as potentially unwanted software. It was not bypassed. The documentation-only files created here still require a final diff/status check if Git becomes available.
+
+## Unresolved external decisions
+
+- Whether migration 0007 is approved for the target database and when an authorized operator will apply it.
+- Whether `kreemjay@gmail.com` is the intended admin account and the approved secure procedure for granting that role.
+- Live-ad/streaming provider and scope; the referenced external response was unavailable.
+- Vercel environment values, Supabase redirect allowlist, production schema state, and test payment credentials.

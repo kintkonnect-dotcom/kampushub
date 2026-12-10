@@ -118,6 +118,10 @@ export async function POST(request: Request) {
     request.headers.get("origin") ||
     process.env.NEXT_PUBLIC_APP_URL ||
     "http://localhost:3000";
+  const successUrl =
+    provider === "stripe"
+      ? `${origin}/dashboard/wallet?provider=stripe&session_id={CHECKOUT_SESSION_ID}`
+      : `${origin}/dashboard/wallet?provider=paystack`;
   const session = await getPaymentProvider(provider).createCheckoutSession({
     paymentId,
     paymentKind: "wallet_topup",
@@ -127,7 +131,7 @@ export async function POST(request: Request) {
     title: "KAMPUSHUB Wallet Top-up",
     amountKobo,
     currency: "NGN",
-    successUrl: `${origin}/dashboard/wallet?provider=${provider}`,
+    successUrl,
     cancelUrl: `${origin}/dashboard/wallet?cancelled=1`,
   });
 
