@@ -12,6 +12,9 @@ function getStripeClient(): Stripe {
   if (!secretKey) {
     throw new Error("STRIPE_SECRET_KEY is not configured on the server.");
   }
+  if (!secretKey.startsWith("sk_test_")) {
+    throw new Error("Stripe live keys are disabled; configure a test-mode secret key.");
+  }
   return new Stripe(secretKey);
 }
 
@@ -130,6 +133,8 @@ export class StripeTestPaymentProvider implements PaymentProvider {
         paymentKind:
           verified.metadata.payment_kind === "subscription"
             ? "subscription"
+            : verified.metadata.payment_kind === "wallet_topup"
+              ? "wallet_topup"
             : verified.metadata.payment_kind === "order"
               ? "order"
               : null,

@@ -56,9 +56,25 @@ export interface University {
   id: string;
   name: string;
   short_name: string;
+  institution_type:
+    | "university"
+    | "polytechnic"
+    | "college_of_education"
+    | "college_of_health_technology"
+    | "other";
+  campus_name: string;
   city: string;
   state: string;
   email_domain: string | null;
+}
+
+export interface ProfileEducation {
+  user_id: string;
+  department: string;
+  faculty: string;
+  course_programme: string;
+  study_level: string;
+  updated_at: string;
 }
 
 export interface Profile {
@@ -77,6 +93,7 @@ export interface Profile {
   created_at: string;
   updated_at: string;
   university?: University | null;
+  education?: ProfileEducation | null;
   roles?: UserRole[];
 }
 

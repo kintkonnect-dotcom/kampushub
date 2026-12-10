@@ -53,6 +53,10 @@ export function OnboardingForm({
   initialPhone,
   initialBio,
   initialUniversityId,
+  initialDepartment,
+  initialFaculty,
+  initialCourseProgramme,
+  initialStudyLevel,
   initialRoles,
 }: {
   universities: University[];
@@ -60,6 +64,10 @@ export function OnboardingForm({
   initialPhone: string;
   initialBio: string;
   initialUniversityId: string;
+  initialDepartment: string;
+  initialFaculty: string;
+  initialCourseProgramme: string;
+  initialStudyLevel: string;
   initialRoles: UserRole[];
 }) {
   const router = useRouter();
@@ -69,6 +77,10 @@ export function OnboardingForm({
   const [universityId, setUniversityId] = React.useState(
     initialUniversityId || universities[0]?.id || ""
   );
+  const [department, setDepartment] = React.useState(initialDepartment);
+  const [faculty, setFaculty] = React.useState(initialFaculty);
+  const [courseProgramme, setCourseProgramme] = React.useState(initialCourseProgramme);
+  const [studyLevel, setStudyLevel] = React.useState(initialStudyLevel);
   const [selectedRoles, setSelectedRoles] = React.useState<SelfAssignableRole[]>(() => {
     const valid = initialRoles.filter((r): r is SelfAssignableRole => r !== "admin");
     return valid.length > 0 ? valid : ["buyer"];
@@ -100,6 +112,10 @@ export function OnboardingForm({
         phone,
         bio,
         universityId,
+        department,
+        faculty,
+        courseProgramme,
+        studyLevel,
         roles: selectedRoles,
         institutionalEmail,
         idNumber,
@@ -163,14 +179,51 @@ export function OnboardingForm({
               required
             >
               <option value="" disabled>
-                Select your campus
+              Select your institution and campus
               </option>
               {universities.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.name} ({u.short_name}) — {u.city}, {u.state}
+                {u.name} ({u.short_name}) — {u.campus_name}, {u.city}, {u.state}
                 </option>
               ))}
             </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="faculty">Faculty / School</Label>
+            <Input
+              id="faculty"
+              value={faculty}
+              onChange={(e) => setFaculty(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="department">Department</Label>
+            <Input
+              id="department"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="courseProgramme">Course / Programme</Label>
+            <Input
+              id="courseProgramme"
+              value={courseProgramme}
+              onChange={(e) => setCourseProgramme(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="studyLevel">Study Level</Label>
+            <Input
+              id="studyLevel"
+              placeholder="e.g., 300 Level, HND II, Diploma, Staff"
+              value={studyLevel}
+              onChange={(e) => setStudyLevel(e.target.value)}
+              required
+            />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="bio">Short Bio (optional)</Label>

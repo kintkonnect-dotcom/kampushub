@@ -19,19 +19,29 @@ export async function POST(request: Request) {
       payload: event.rawPayload,
     });
 
-    if (eventErr && eventErr.code === "23505") {
-      return NextResponse.json({ received: true, duplicate: true });
+    const duplicate = eventErr?.code === "23505";
+    if (eventErr && !duplicate) {
+      return NextResponse.json(
+        { error: "Paystack event could not be recorded." },
+        { status: 500 }
+      );
     }
 
     if (event.paid && event.providerReference) {
-      await verifyAndSettlePayment({
+      const settlement = await verifyAndSettlePayment({
         provider: "paystack",
         providerReference: event.providerReference,
         actorId: null,
       });
+      if (!settlement.ok) {
+        return NextResponse.json(
+          { error: settlement.error ?? "Paystack payment settlement failed." },
+          { status: 500 }
+        );
+      }
     }
 
-    return NextResponse.json({ received: true });
+    return NextResponse.json({ received: true, duplicate });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Webhook verification failed." },

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { getApiAuthContext } from "@/lib/auth/api";
+import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
 import { calculateCommissionSplit } from "@/lib/ledger/service";
 import { getPaymentProvider, isPaymentProviderConfigured } from "@/lib/payments";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -10,6 +10,8 @@ export async function POST(request: Request) {
   const auth = await getApiAuthContext();
   if (auth.errorResponse) return auth.errorResponse;
   const { ctx } = auth;
+  const profileError = requireCompletedProfile(ctx);
+  if (profileError) return profileError;
   const admin = createAdminSupabaseClient();
 
   let rawBody: unknown;
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
       {
         error:
           provider === "paystack"
-            ? "PAYSTACK_SECRET_KEY is not configured in environment variables."
+            ? "A Paystack test-mode secret key is not configured."
             : "STRIPE_SECRET_KEY is not configured in environment variables.",
       },
       { status: 503 }

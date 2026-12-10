@@ -2,8 +2,8 @@ export type SupportedPaymentProvider = "stripe" | "paystack";
 
 export interface CheckoutSessionInput {
   paymentId: string;
-  paymentKind: "order" | "subscription";
-  referenceId: string; // orderId or subscriptionId
+  paymentKind: "order" | "subscription" | "wallet_topup";
+  referenceId: string;
   userId: string;
   customerEmail: string;
   title: string;
@@ -39,7 +39,7 @@ export interface ParsedWebhookEvent {
   eventId: string;
   eventType: string;
   providerReference: string | null;
-  paymentKind: "order" | "subscription" | null;
+  paymentKind: "order" | "subscription" | "wallet_topup" | null;
   referenceId: string | null;
   amountKobo: number | null;
   gatewayFeeKobo: number | null;

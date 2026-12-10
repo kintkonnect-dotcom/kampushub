@@ -2,7 +2,10 @@ import crypto from "node:crypto";
 import { createNotification, writeAuditLog } from "@/lib/audit";
 import { generateDeliveryPin, hashDeliveryPin } from "@/lib/delivery/pin";
 import { sendTransactionalEmail } from "@/lib/email/resend";
-import { postVerifiedOrderPaymentLedger } from "@/lib/ledger/service";
+import {
+  postVerifiedOrderPaymentLedger,
+  postVerifiedWalletTopup,
+} from "@/lib/ledger/service";
 import { getPaymentProvider } from "@/lib/payments";
 import type { SupportedPaymentProvider } from "@/lib/payments/types";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -10,7 +13,7 @@ import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 export interface SettlementResult {
   ok: boolean;
   alreadyVerified?: boolean;
-  paymentKind?: "order" | "subscription";
+  paymentKind?: "order" | "subscription" | "wallet_topup";
   referenceId?: string | null;
   deliveryPin?: string;
   error?: string;
@@ -37,14 +40,23 @@ export async function verifyAndSettlePayment(params: {
   if (!payment) {
     return { ok: false, error: "Payment record not found for reference." };
   }
+  if (payment.provider !== params.provider) {
+    return { ok: false, error: "Payment provider does not match the recorded transaction." };
+  }
 
   if (payment.status === "verified") {
     return {
       ok: true,
       alreadyVerified: true,
       paymentKind: payment.payment_kind,
-      referenceId: payment.order_id ?? payment.subscription_id,
+      referenceId:
+        payment.order_id ??
+        payment.subscription_id ??
+        (payment.payment_kind === "wallet_topup" ? payment.id : null),
     };
+  }
+  if (payment.status !== "pending") {
+    return { ok: false, error: "Payment is not in a state eligible for settlement." };
   }
 
   const providerImpl = getPaymentProvider(params.provider);
@@ -57,14 +69,80 @@ export async function verifyAndSettlePayment(params: {
     };
   }
 
-  if (verified.amountKobo < Number(payment.gross_amount_kobo)) {
+  if (verified.amountKobo !== Number(payment.gross_amount_kobo)) {
     return {
       ok: false,
-      error: "Verified amount is less than the expected payment total.",
+      error: "Verified amount does not match the expected payment total.",
     };
+  }
+  if (verified.currency !== String(payment.currency ?? "NGN").toUpperCase()) {
+    return { ok: false, error: "Verified currency does not match the expected currency." };
+  }
+  const expectedReferenceId =
+    payment.payment_kind === "order"
+      ? payment.order_id
+      : payment.payment_kind === "subscription"
+        ? payment.subscription_id
+        : payment.id;
+  if (
+    verified.metadata.payment_id !== payment.id ||
+    verified.metadata.payment_kind !== payment.payment_kind ||
+    verified.metadata.reference_id !== expectedReferenceId ||
+    verified.metadata.user_id !== payment.user_id
+  ) {
+    return { ok: false, error: "Verified payment metadata does not match the payment record." };
   }
 
   const nowIso = new Date().toISOString();
+  if (payment.payment_kind === "wallet_topup") {
+    await postVerifiedWalletTopup({
+      paymentId: payment.id,
+      userId: payment.user_id,
+      amountKobo: Number(payment.gross_amount_kobo),
+      currency: payment.currency ?? "NGN",
+    });
+
+    const { error } = await admin
+      .from("payments")
+      .update({
+        status: "verified",
+        gateway_fee_kobo: verified.gatewayFeeKobo,
+        is_test_mode: verified.isTestMode,
+        verified_at: nowIso,
+      })
+      .eq("id", payment.id);
+    if (error) {
+      throw new Error(`Wallet was credited, but payment status could not be updated: ${error.message}`);
+    }
+
+    await writeAuditLog({
+      actorId: params.actorId ?? payment.user_id,
+      action: "wallet.topup_verified",
+      entityType: "payment",
+      entityId: payment.id,
+      metadata: {
+        provider: params.provider,
+        provider_reference: params.providerReference,
+        amount_kobo: verified.amountKobo,
+        currency: verified.currency,
+        is_test_mode: verified.isTestMode,
+      },
+    });
+    await createNotification({
+      userId: payment.user_id,
+      type: "wallet_topup_verified",
+      title: "Wallet top-up confirmed",
+      body: `₦${(Number(payment.gross_amount_kobo) / 100).toLocaleString("en-NG")} was added to your wallet.`,
+      link: "/dashboard/wallet",
+    });
+
+    return {
+      ok: true,
+      paymentKind: "wallet_topup",
+      referenceId: payment.id,
+    };
+  }
+
   await admin
     .from("payments")
     .update({

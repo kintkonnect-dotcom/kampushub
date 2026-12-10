@@ -11,6 +11,10 @@ export async function completeOnboardingAction(formData: {
   phone: string;
   bio: string;
   universityId: string;
+  department: string;
+  faculty: string;
+  courseProgramme: string;
+  studyLevel: string;
   roles: string[];
   institutionalEmail: string;
   idNumber: string;
@@ -50,6 +54,21 @@ export async function completeOnboardingAction(formData: {
     return { ok: false, error: profileError.message };
   }
 
+  const { error: educationError } = await supabase.from("profile_education").upsert(
+    {
+      user_id: ctx.userId,
+      department: data.department,
+      faculty: data.faculty,
+      course_programme: data.courseProgramme,
+      study_level: data.studyLevel,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" }
+  );
+  if (educationError) {
+    return { ok: false, error: educationError.message };
+  }
+
   // Sync non-admin roles cleanly (admin role is never touched by user onboarding)
   const existingNonAdminRoles = ctx.roles.filter((r) => r !== "admin");
   const toRemove = existingNonAdminRoles.filter((r) => !data.roles.includes(r));
@@ -76,7 +95,7 @@ export async function completeOnboardingAction(formData: {
   }
 
   if (data.requestVerification && (data.institutionalEmail || data.idNumber)) {
-    await supabase.from("verification_requests").insert({
+    const { error: verificationError } = await supabase.from("verification_requests").insert({
       user_id: ctx.userId,
       university_id: data.universityId,
       institutional_email: data.institutionalEmail || null,
@@ -84,6 +103,9 @@ export async function completeOnboardingAction(formData: {
       role_requested: data.roles.includes("university_staff") ? "university_staff" : "student",
       status: "pending",
     });
+    if (verificationError) {
+      return { ok: false, error: verificationError.message };
+    }
   }
 
   await writeAuditLog({
@@ -95,6 +117,10 @@ export async function completeOnboardingAction(formData: {
       university_id: data.universityId,
       roles: data.roles,
       verification_requested: Boolean(data.requestVerification),
+      department: data.department,
+      faculty: data.faculty,
+      course_programme: data.courseProgramme,
+      study_level: data.studyLevel,
     },
   });
 

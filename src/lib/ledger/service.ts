@@ -38,6 +38,8 @@ async function ensureAccountId(
   ownerId: string | null,
   accountType:
     | "buyer_clearing"
+    | "wallet_clearing"
+    | "user_wallet"
     | "platform_revenue"
     | "seller_pending"
     | "seller_available"
@@ -54,8 +56,58 @@ async function ensureAccountId(
   if (error || !data) {
     throw new Error(`Failed to ensure ledger account (${accountType}): ${error?.message ?? "unknown"}`);
   }
-
   return data as string;
+}
+
+export async function getUserWalletBalance(
+  userId: string,
+  currency = "NGN"
+): Promise<number> {
+  const admin = createAdminSupabaseClient();
+  const accountId = await ensureAccountId(userId, "user_wallet", currency);
+  const { data, error } = await admin.rpc("get_account_balance_kobo", {
+    p_account_id: accountId,
+  });
+  if (error) {
+    throw new Error(`Unable to compute wallet balance: ${error.message}`);
+  }
+  return Number(data ?? 0);
+}
+
+export async function postVerifiedWalletTopup(params: {
+  paymentId: string;
+  userId: string;
+  amountKobo: number;
+  currency?: string;
+}): Promise<void> {
+  if (!Number.isSafeInteger(params.amountKobo) || params.amountKobo <= 0) {
+    throw new Error("Wallet top-up amount must be a positive integer in kobo.");
+  }
+
+  const admin = createAdminSupabaseClient();
+  const currency = params.currency ?? "NGN";
+  const [clearingAccountId, walletAccountId] = await Promise.all([
+    ensureAccountId(null, "wallet_clearing", currency),
+    ensureAccountId(params.userId, "user_wallet", currency),
+  ]);
+  const { error } = await admin.from("ledger_entries").upsert(
+    {
+      transaction_group_id: crypto.randomUUID(),
+      debit_account_id: clearingAccountId,
+      credit_account_id: walletAccountId,
+      amount_kobo: params.amountKobo,
+      currency,
+      reference_type: "wallet_topup",
+      reference_id: params.paymentId,
+      description: `Verified wallet top-up ${params.paymentId}`,
+      idempotency_key: `wallet_topup:${params.paymentId}`,
+      created_by: params.userId,
+    },
+    { onConflict: "idempotency_key", ignoreDuplicates: true }
+  );
+  if (error) {
+    throw new Error(`Failed to credit wallet top-up: ${error.message}`);
+  }
 }
 
 export async function getSellerBalances(

@@ -32,6 +32,10 @@ export default async function OnboardingPage() {
           initialPhone={ctx.profile.phone ?? ""}
           initialBio={ctx.profile.bio ?? ""}
           initialUniversityId={ctx.profile.university_id ?? ""}
+          initialDepartment={ctx.profile.education?.department ?? ""}
+          initialFaculty={ctx.profile.education?.faculty ?? ""}
+          initialCourseProgramme={ctx.profile.education?.course_programme ?? ""}
+          initialStudyLevel={ctx.profile.education?.study_level ?? ""}
           initialRoles={ctx.roles}
         />
       </div>

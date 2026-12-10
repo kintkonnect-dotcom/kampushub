@@ -28,10 +28,39 @@ export const onboardingSchema = z.object({
   phone: z.string().trim().min(7, "Enter a valid phone number").max(20).optional().or(z.literal("")),
   bio: z.string().trim().max(400).optional().or(z.literal("")),
   universityId: z.string().uuid("Select your university or campus"),
+  department: z.string().trim().min(2).max(100),
+  faculty: z.string().trim().min(2).max(100),
+  courseProgramme: z.string().trim().min(2).max(120),
+  studyLevel: z.string().trim().min(2).max(60),
   roles: z.array(selfAssignableRoleSchema).min(1, "Select at least one role"),
   institutionalEmail: z.string().trim().email().optional().or(z.literal("")),
   idNumber: z.string().trim().max(50).optional().or(z.literal("")),
   requestVerification: z.boolean().optional(),
+}).superRefine((data, ctx) => {
+  if (data.requestVerification && !data.institutionalEmail && !data.idNumber) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["institutionalEmail"],
+      message: "Provide an institutional email or student/staff ID to request verification.",
+    });
+  }
+});
+
+export const institutionSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(2).max(160),
+  shortName: z.string().trim().min(2).max(40),
+  institutionType: z.enum([
+    "university",
+    "polytechnic",
+    "college_of_education",
+    "college_of_health_technology",
+    "other",
+  ]),
+  campusName: z.string().trim().min(2).max(120),
+  city: z.string().trim().min(2).max(100),
+  state: z.string().trim().min(2).max(100),
+  emailDomain: z.string().trim().max(160).optional().or(z.literal("")),
 });
 
 export const productSchema = z.object({
@@ -175,5 +204,10 @@ export const sendGroupOrChatMessageSchema = z.object({
 export const checkoutRequestSchema = z.object({
   paymentKind: z.enum(["order", "subscription"]),
   referenceId: z.string().min(1),
+  provider: z.enum(["paystack", "stripe"]).default("paystack"),
+});
+
+export const walletTopupSchema = z.object({
+  amountNaira: z.coerce.number().int().min(100, "Minimum top-up is ₦100").max(50000000),
   provider: z.enum(["paystack", "stripe"]).default("paystack"),
 });

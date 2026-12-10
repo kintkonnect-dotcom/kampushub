@@ -358,7 +358,7 @@ export default async function HomePage() {
 
       <footer className="border-t border-slate-200 bg-white py-6 px-4 text-center text-xs text-slate-500">
         <p>
-          KAMPUSHUB Buildathon MVP • Payments run in <strong>Stripe Test Mode</strong>; seller wallet is an internal accounting ledger (not a bank account or regulated escrow); MVP withdrawal payouts are visibly marked simulated.
+          KAMPUSHUB Buildathon MVP • Paystack and Stripe payments run in test mode; the wallet is an internal accounting ledger (not a bank account or regulated escrow); MVP withdrawal payouts are visibly marked simulated.
         </p>
       </footer>
     </div>

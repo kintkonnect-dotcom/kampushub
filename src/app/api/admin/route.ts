@@ -2,9 +2,57 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { createNotification, writeAuditLog } from "@/lib/audit";
 import { requireApiAdmin } from "@/lib/auth/api";
-import { postWithdrawalLedger } from "@/lib/ledger/service";
+import {
+  decryptWithdrawalAccountNumber,
+  isWithdrawalEncryptionConfigured,
+} from "@/lib/withdrawals/encryption";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { commissionSettingsSchema } from "@/lib/validations/schemas";
+import {
+  commissionSettingsSchema,
+  institutionSchema,
+} from "@/lib/validations/schemas";
+
+export async function GET() {
+  const auth = await requireApiAdmin();
+  if (auth.errorResponse) return auth.errorResponse;
+
+  const admin = createAdminSupabaseClient();
+  const { data: withdrawals, error } = await admin
+    .from("withdrawal_requests")
+    .select(
+      "id, seller_id, amount_kobo, bank_name, account_number_masked, account_name, status, admin_note, reviewed_by, reviewed_at, created_at"
+    )
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const ids = (withdrawals ?? []).map((withdrawal) => withdrawal.id);
+  if (ids.length === 0) {
+    return NextResponse.json({ withdrawals: [] });
+  }
+
+  const { data: payouts, error: payoutError } = await admin
+    .from("payout_records")
+    .select("withdrawal_request_id, payout_reference, status, is_simulated, created_at")
+    .in("withdrawal_request_id", ids);
+
+  if (payoutError) {
+    return NextResponse.json({ error: payoutError.message }, { status: 500 });
+  }
+
+  const payoutByWithdrawal = new Map(
+    (payouts ?? []).map((payout) => [payout.withdrawal_request_id, payout])
+  );
+  return NextResponse.json({
+    withdrawals: (withdrawals ?? []).map((withdrawal) => ({
+      ...withdrawal,
+      payout: payoutByWithdrawal.get(withdrawal.id) ?? null,
+    })),
+  });
+}
 
 export async function POST(request: Request) {
   const auth = await requireApiAdmin();
@@ -142,74 +190,156 @@ export async function POST(request: Request) {
     const decision = String(body.decision ?? "");
     const adminNote = String(body.adminNote ?? "").trim();
 
-    if (!withdrawalId || !["simulated_paid", "rejected"].includes(decision)) {
+    if (
+      !withdrawalId ||
+      !["approved", "rejected", "simulated_paid"].includes(decision)
+    ) {
       return NextResponse.json({ error: "Invalid withdrawal action." }, { status: 400 });
     }
 
-    const { data: wr } = await admin
+    const payoutReference =
+      decision === "simulated_paid"
+        ? `SIM-PAYOUT-${crypto.randomBytes(4).toString("hex").toUpperCase()}`
+        : null;
+    const { data: status, error } = await admin.rpc("review_withdrawal_request", {
+      p_withdrawal_id: withdrawalId,
+      p_admin_id: ctx.userId,
+      p_decision: decision,
+      p_admin_note: adminNote || null,
+      p_payout_reference: payoutReference,
+    });
+
+    if (error) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.message.includes("not found") ? 404 : 409 }
+      );
+    }
+
+    const { data: requestRow } = await admin
       .from("withdrawal_requests")
-      .select("*")
+      .select("seller_id")
+      .eq("id", withdrawalId)
+      .single();
+
+    if (requestRow) {
+      await createNotification({
+        userId: requestRow.seller_id,
+        type: "withdrawal_processed",
+        title:
+          status === "simulated_paid"
+            ? "Simulated withdrawal payout recorded"
+            : status === "approved"
+              ? "Withdrawal request approved"
+              : "Withdrawal request rejected",
+        body:
+          status === "simulated_paid"
+            ? "This payout is simulated and is not a real bank transfer."
+            : status === "approved"
+              ? "Your withdrawal request is approved and remains reserved pending payout."
+              : `Withdrawal request was rejected.${adminNote ? ` Note: ${adminNote}` : ""}`,
+        link: "/dashboard/wallet",
+      });
+    }
+
+    return NextResponse.json({ ok: true, status, payoutReference });
+  }
+
+  if (action === "withdrawal_details") {
+    const withdrawalId = String(body.withdrawalId ?? "");
+    if (!withdrawalId) {
+      return NextResponse.json({ error: "Withdrawal ID is required." }, { status: 400 });
+    }
+
+    const { data: withdrawal, error } = await admin
+      .from("withdrawal_requests")
+      .select("id, seller_id, bank_name, account_name, account_number_masked, account_number_ciphertext")
       .eq("id", withdrawalId)
       .maybeSingle();
 
-    if (!wr || wr.status !== "pending") {
-      return NextResponse.json({ error: "Pending withdrawal not found." }, { status: 404 });
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
     }
-
-    if (decision === "simulated_paid") {
-      await postWithdrawalLedger({
-        withdrawalId: wr.id,
-        sellerId: wr.seller_id,
-        amountKobo: Number(wr.amount_kobo),
-        actorId: ctx.userId,
-      });
-
-      const payoutRef = `SIM-PAYOUT-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-      await admin.from("payout_records").insert({
-        withdrawal_request_id: wr.id,
-        seller_id: wr.seller_id,
-        amount_kobo: wr.amount_kobo,
-        provider: "simulated",
-        payout_reference: payoutRef,
-        status: "simulated_completed",
-        is_simulated: true,
-        notice: "SIMULATED — NOT A REAL BANK TRANSFER",
-        processed_by: ctx.userId,
-      });
+    if (!withdrawal) {
+      return NextResponse.json({ error: "Withdrawal request not found." }, { status: 404 });
     }
-
-    await admin
-      .from("withdrawal_requests")
-      .update({
-        status: decision,
-        admin_note: adminNote || null,
-        reviewed_by: ctx.userId,
-        reviewed_at: nowIso,
-      })
-      .eq("id", wr.id);
-
-    await createNotification({
-      userId: wr.seller_id,
-      type: "withdrawal_processed",
-      title:
-        decision === "simulated_paid"
-          ? "Simulated withdrawal payout recorded"
-          : "Withdrawal request rejected",
-      body:
-        decision === "simulated_paid"
-          ? "Your withdrawal request has been marked SIMULATED PAID in the MVP ledger."
-          : `Withdrawal request was rejected.${adminNote ? ` Note: ${adminNote}` : ""}`,
-      link: "/dashboard/wallet",
-    });
+    if (withdrawal.account_number_ciphertext && !isWithdrawalEncryptionConfigured()) {
+      return NextResponse.json(
+        { error: "Withdrawal account encryption is not configured." },
+        { status: 503 }
+      );
+    }
 
     await writeAuditLog({
       actorId: ctx.userId,
-      action: `withdrawal.${decision}`,
+      action: "withdrawal.details_accessed",
       entityType: "withdrawal_request",
-      entityId: wr.id,
+      entityId: withdrawal.id,
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      id: withdrawal.id,
+      sellerId: withdrawal.seller_id,
+      bankName: withdrawal.bank_name,
+      accountName: withdrawal.account_name,
+      accountNumber: withdrawal.account_number_ciphertext
+        ? decryptWithdrawalAccountNumber(withdrawal.account_number_ciphertext)
+        : null,
+      accountNumberMasked: withdrawal.account_number_masked,
+    });
+  }
+
+  if (action === "manage_institution") {
+    const parsed = institutionSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.errors[0]?.message ?? "Invalid institution details." },
+        { status: 400 }
+      );
+    }
+
+    const institution = parsed.data;
+    const values = {
+      name: institution.name,
+      short_name: institution.shortName,
+      institution_type: institution.institutionType,
+      campus_name: institution.campusName,
+      city: institution.city,
+      state: institution.state,
+      email_domain: institution.emailDomain || null,
+    };
+    const result = institution.id
+      ? await admin
+          .from("universities")
+          .update(values)
+          .eq("id", institution.id)
+          .select("id")
+          .maybeSingle()
+      : await admin
+          .from("universities")
+          .insert(values)
+          .select("id")
+          .single();
+
+    if (result.error || !result.data) {
+      return NextResponse.json(
+        { error: result.error?.message ?? "Institution was not found." },
+        { status: result.error ? 409 : 404 }
+      );
+    }
+
+    await writeAuditLog({
+      actorId: ctx.userId,
+      action: institution.id ? "institution.updated" : "institution.created",
+      entityType: "university",
+      entityId: result.data.id,
+      metadata: {
+        institution_type: institution.institutionType,
+        campus_name: institution.campusName,
+      },
+    });
+
+    return NextResponse.json({ id: result.data.id });
   }
 
   if (action === "update_commission") {

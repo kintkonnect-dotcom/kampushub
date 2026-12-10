@@ -4,6 +4,7 @@ import {
   createServerSupabaseClient,
   isServerSupabaseConfigured,
 } from "@/lib/supabase/server";
+import { getProfileCompletionStatus } from "@/lib/profile-completion";
 import type { Profile, UserRole } from "@/lib/types";
 
 export async function getApiAuthContext(): Promise<
@@ -32,7 +33,7 @@ export async function getApiAuthContext(): Promise<
   const [{ data: profileData }, { data: rolesData }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("*, university:universities(*)")
+      .select("*, university:universities(*), education:profile_education(*)")
       .eq("id", user.id)
       .maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", user.id),
@@ -85,4 +86,20 @@ export async function requireApiAdmin() {
     };
   }
   return res;
+}
+
+export function requireCompletedProfile(ctx: AuthContext): NextResponse | null {
+  if (ctx.roles.includes("admin")) return null;
+
+  const completion = getProfileCompletionStatus(ctx.profile);
+  if (completion.complete) return null;
+
+  return NextResponse.json(
+    {
+      error: "Complete your institution and academic profile before this action.",
+      code: "PROFILE_INCOMPLETE",
+      missing: completion.missing,
+    },
+    { status: 403 }
+  );
 }

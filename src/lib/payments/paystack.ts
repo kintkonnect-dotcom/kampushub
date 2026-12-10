@@ -14,6 +14,9 @@ function getPaystackSecretKey(): string {
   if (!secretKey) {
     throw new Error("PAYSTACK_SECRET_KEY is not configured on the server.");
   }
+  if (!secretKey.startsWith("sk_test_")) {
+    throw new Error("Paystack live keys are disabled; configure a test-mode secret key.");
+  }
   return secretKey;
 }
 
@@ -50,7 +53,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
   readonly name = "paystack" as const;
 
   get isProductionReady(): boolean {
-    return Boolean(process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_live_"));
+    return false;
   }
 
   async createCheckoutSession(input: CheckoutSessionInput): Promise<CheckoutSessionResult> {
@@ -179,6 +182,8 @@ export class PaystackPaymentProvider implements PaymentProvider {
         paymentKind:
           verified.metadata.payment_kind === "subscription"
             ? "subscription"
+            : verified.metadata.payment_kind === "wallet_topup"
+              ? "wallet_topup"
             : verified.metadata.payment_kind === "order"
               ? "order"
               : null,

@@ -4,9 +4,9 @@ import type { PaymentProvider, SupportedPaymentProvider } from "@/lib/payments/t
 
 export function isPaymentProviderConfigured(provider: SupportedPaymentProvider): boolean {
   if (provider === "paystack") {
-    return Boolean(process.env.PAYSTACK_SECRET_KEY);
+    return Boolean(process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_test_"));
   }
-  return Boolean(process.env.STRIPE_SECRET_KEY);
+  return Boolean(process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_"));
 }
 
 export function getAvailablePaymentProviders(): Array<{
