@@ -34,7 +34,8 @@ export default async function SellerListingsPage() {
   }
 
   const profileComplete =
-    ctx.profileEducationAvailable && getProfileCompletionStatus(ctx.profile).complete;
+    ctx.roles.includes("admin") ||
+    (ctx.profileEducationAvailable && getProfileCompletionStatus(ctx.profile).complete);
 
   return (
     <div className="min-h-screen bg-slate-50">

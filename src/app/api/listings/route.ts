@@ -54,8 +54,11 @@ export async function POST(request: Request) {
       .single();
 
     if (error || !prod) {
+      if (error) {
+        console.error("Product listing creation failed", { code: error.code });
+      }
       return NextResponse.json(
-        { error: error?.message ?? "Failed to create product." },
+        { error: "Could not create the product listing. Please try again." },
         { status: 500 }
       );
     }
@@ -215,7 +218,17 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
     }
 
-    await admin.from("products").update({ status: body.status }).eq("id", body.id);
+    const { error } = await admin
+      .from("products")
+      .update({ status: body.status })
+      .eq("id", body.id);
+    if (error) {
+      console.error("Product listing status update failed", { code: error.code });
+      return NextResponse.json(
+        { error: "Could not update the product listing. Please try again." },
+        { status: 500 }
+      );
+    }
     return NextResponse.json({ ok: true });
   }
 
