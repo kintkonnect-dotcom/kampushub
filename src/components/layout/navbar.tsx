@@ -7,13 +7,10 @@ import {
   Building2,
   GraduationCap,
   Menu,
-  MessageSquare,
   ShoppingBag,
-  Sparkles,
   Wrench,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface NavbarProps {
@@ -26,9 +23,8 @@ interface NavbarProps {
 
 const PUBLIC_LINKS = [
   { href: "/marketplace", label: "Marketplace", icon: ShoppingBag },
-  { href: "/services", label: "Services", icon: Wrench },
-  { href: "/accommodation", label: "Accommodation", icon: Building2 },
-  { href: "/assistant", label: "AI Assistant", icon: Sparkles },
+  { href: "/#campus-services", label: "Services", icon: Wrench },
+  { href: "/#student-accommodation", label: "Accommodation", icon: Building2 },
 ];
 
 export function Navbar({ user }: NavbarProps) {
@@ -55,7 +51,7 @@ export function Navbar({ user }: NavbarProps) {
 
           <nav className="hidden md:flex items-center gap-1">
             {PUBLIC_LINKS.map((item) => {
-              const active = pathname.startsWith(item.href);
+              const active = item.href === "/marketplace" && pathname.startsWith(item.href);
               const Icon = item.icon;
               return (
                 <Link
@@ -78,37 +74,19 @@ export function Navbar({ user }: NavbarProps) {
 
         <div className="hidden md:flex items-center gap-2.5">
           {user ? (
-            <>
-              <Link href="/dashboard/messages">
-                <Button variant="ghost" size="sm">
-                  <MessageSquare className="h-4 w-4" />
-                  Messages
-                </Button>
+              <Link
+                href="/auth/continue"
+                className="inline-flex h-9 items-center justify-center rounded-md bg-[#0d9488] px-3 text-sm font-medium text-white transition-colors hover:bg-[#0f766e]"
+              >
+                My Campus
               </Link>
-              {user.isAdmin && (
-                <Link href="/admin">
-                  <Button variant="outline" size="sm">
-                    Admin
-                  </Button>
-                </Link>
-              )}
-              <Link href="/dashboard">
-                <Button size="sm" variant="accent">
-                  Dashboard
-                </Button>
-              </Link>
-            </>
           ) : (
             <>
-              <Link href="/login">
-                <Button variant="ghost" size="sm">
-                  Sign in
-                </Button>
+              <Link href="/login" className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">
+                Sign in
               </Link>
-              <Link href="/register">
-                <Button size="sm" variant="default">
-                  Join Campus
-                </Button>
+              <Link href="/register" className="inline-flex h-9 items-center justify-center rounded-md bg-[#0f2942] px-3 text-sm font-medium text-white hover:bg-[#163a5b]">
+                Join Campus
               </Link>
             </>
           )}
@@ -142,29 +120,28 @@ export function Navbar({ user }: NavbarProps) {
           })}
           <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
             {user ? (
-              <>
-                <Link href="/dashboard" onClick={() => setMobileOpen(false)}>
-                  <Button className="w-full" variant="accent">
-                    Dashboard ({user.fullName})
-                  </Button>
-                </Link>
-                {user.isAdmin && (
-                  <Link href="/admin" onClick={() => setMobileOpen(false)}>
-                    <Button className="w-full" variant="outline">
-                      Admin Console
-                    </Button>
-                  </Link>
-                )}
-              </>
+              <Link
+                href="/auth/continue"
+                onClick={() => setMobileOpen(false)}
+                className="flex h-10 w-full items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white"
+              >
+                My Campus ({user.fullName})
+              </Link>
             ) : (
               <>
-                <Link href="/login" onClick={() => setMobileOpen(false)}>
-                  <Button className="w-full" variant="outline">
-                    Sign in
-                  </Button>
+                <Link
+                  href="/login"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex h-10 w-full items-center justify-center rounded-md border border-slate-200 px-4 text-sm font-medium text-slate-700"
+                >
+                  Sign in
                 </Link>
-                <Link href="/register" onClick={() => setMobileOpen(false)}>
-                  <Button className="w-full">Create Account</Button>
+                <Link
+                  href="/register"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex h-10 w-full items-center justify-center rounded-md bg-[#0f2942] px-4 text-sm font-medium text-white"
+                >
+                  Create Account
                 </Link>
               </>
             )}

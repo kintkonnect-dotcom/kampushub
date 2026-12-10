@@ -3,13 +3,83 @@ import {
   createServerSupabaseClient,
   isServerSupabaseConfigured,
 } from "@/lib/supabase/server";
-import type { Profile, UserRole } from "@/lib/types";
+import type { Profile, ProfileEducation, UserRole } from "@/lib/types";
+import type { User } from "@supabase/supabase-js";
+
+type ServerSupabaseClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+
+export type AuthContextErrorCode =
+  | "profile_unavailable"
+  | "profile_missing"
+  | "roles_unavailable";
+
+export class AuthContextError extends Error {
+  constructor(readonly code: AuthContextErrorCode) {
+    super(
+      code === "profile_missing"
+        ? "The account profile has not been provisioned."
+        : "Account information is temporarily unavailable."
+    );
+    this.name = "AuthContextError";
+  }
+}
 
 export interface AuthContext {
   userId: string;
   email: string;
   profile: Profile;
   roles: UserRole[];
+  profileEducationAvailable: boolean;
+}
+
+export async function loadAuthenticatedContext(
+  supabase: ServerSupabaseClient,
+  user: Pick<User, "id" | "email">
+): Promise<AuthContext> {
+  const [{ data: profileData, error: profileError }, { data: rolesData, error: rolesError }] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("*, university:universities(*)")
+        .eq("id", user.id)
+        .maybeSingle(),
+      supabase.from("user_roles").select("role").eq("user_id", user.id),
+    ]);
+
+  if (profileError) {
+    console.error("Authenticated profile query failed", { code: profileError.code });
+    throw new AuthContextError("profile_unavailable");
+  }
+  if (rolesError) {
+    console.error("Authenticated roles query failed", { code: rolesError.code });
+    throw new AuthContextError("roles_unavailable");
+  }
+  if (!profileData) {
+    throw new AuthContextError("profile_missing");
+  }
+
+  const { data: educationData, error: educationError } = await supabase
+    .from("profile_education")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (educationError) {
+    console.error("Academic profile query failed", { code: educationError.code });
+  }
+
+  const roles = (rolesData ?? []).map((r) => r.role as UserRole);
+  return {
+    userId: user.id,
+    email: user.email ?? profileData.email,
+    profile: {
+      ...(profileData as Profile),
+      education: (educationData as ProfileEducation | null) ?? null,
+      roles,
+    },
+    roles,
+    profileEducationAvailable: !educationError,
+  };
 }
 
 export async function getOptionalAuthContext(): Promise<AuthContext | null> {
@@ -26,29 +96,7 @@ export async function getOptionalAuthContext(): Promise<AuthContext | null> {
     return null;
   }
 
-  const [{ data: profileData }, { data: rolesData }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("*, university:universities(*), education:profile_education(*)")
-      .eq("id", user.id)
-      .maybeSingle(),
-    supabase.from("user_roles").select("role").eq("user_id", user.id),
-  ]);
-
-  if (!profileData) {
-    return null;
-  }
-
-  const roles = (rolesData ?? []).map((r) => r.role as UserRole);
-  return {
-    userId: user.id,
-    email: user.email ?? profileData.email,
-    profile: {
-      ...(profileData as Profile),
-      roles,
-    },
-    roles,
-  };
+  return loadAuthenticatedContext(supabase, user);
 }
 
 export async function requireAuth(options?: { allowUnboarded?: boolean }): Promise<AuthContext> {

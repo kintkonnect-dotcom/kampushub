@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, GraduationCap, Loader2 } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
+import { AuthLayout } from "@/components/auth/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
@@ -15,6 +16,7 @@ export default function RegisterPage() {
   const [fullName, setFullName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [confirmationMessage, setConfirmationMessage] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -63,44 +65,41 @@ export default function RegisterPage() {
           "Account created! Check your email inbox for the verification link, then sign in to complete campus onboarding."
         );
       }
-    } catch (signupError) {
-      setError(
-        signupError instanceof Error
-          ? signupError.message
-          : "Registration failed. Please try again."
-      );
+    } catch {
+      setError("We couldn’t connect to Supabase Auth. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#f8fafc] px-4 py-12">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <Link href="/" className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[#0f2942] text-white">
-            <GraduationCap className="h-6 w-6 text-teal-300" />
-          </Link>
-          <CardTitle className="text-xl">Create your KAMPUSHUB account</CardTitle>
-          <CardDescription>Join your Nigerian campus marketplace community</CardDescription>
+    <AuthLayout>
+      <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-xl shadow-slate-900/5">
+        <CardHeader className="border-b border-slate-100 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-teal-700">Get started</p>
+          <CardTitle className="text-2xl">Create your KAMPUSHUB account</CardTitle>
+          <CardDescription>
+            Join your campus community. You’ll add your institution and academic details during onboarding.
+          </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4 p-6">
           {confirmationMessage ? (
             <div className="space-y-4 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
                 <CheckCircle2 className="h-6 w-6" />
               </div>
               <p className="text-sm text-slate-700">{confirmationMessage}</p>
-              <Link href="/login">
-                <Button className="w-full" variant="accent">
-                  Go to Sign in
-                </Button>
+              <Link
+                href="/login"
+                className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#0d9488] px-4 text-sm font-medium text-white hover:bg-[#0f766e]"
+              >
+                Go to Sign in
               </Link>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                <div role="alert" aria-live="polite" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                   {error}
                 </div>
               )}
@@ -110,6 +109,7 @@ export default function RegisterPage() {
                 <Input
                   id="fullName"
                   placeholder="Amina Bello"
+                  autoComplete="name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
@@ -122,6 +122,7 @@ export default function RegisterPage() {
                   id="email"
                   type="email"
                   placeholder="amina.bello@unilag.edu.ng"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -130,19 +131,39 @@ export default function RegisterPage() {
 
               <div className="space-y-1.5">
                 <Label htmlFor="password">Password (min 8 characters)</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="Create a strong password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Create a strong password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    className="pr-12"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
 
-              <Button type="submit" className="w-full" variant="accent" disabled={loading}>
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                Create account
+              <Button type="submit" className="w-full" variant="accent" disabled={loading} aria-busy={loading}>
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Creating account…
+                  </>
+                ) : (
+                  "Create account"
+                )}
               </Button>
             </form>
           )}
@@ -155,6 +176,6 @@ export default function RegisterPage() {
           </p>
         </CardContent>
       </Card>
-    </div>
+    </AuthLayout>
   );
 }

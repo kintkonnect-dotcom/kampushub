@@ -110,9 +110,12 @@ export default async function MarketplacePage({
               Browse verified listings, negotiate offers, and check out safely in test mode.
             </p>
           </div>
-          {auth && (
-            <Link href="/dashboard/listings">
-              <Button variant="accent">Sell a Product</Button>
+          {auth && (auth.roles.includes("seller") || auth.roles.includes("admin")) && (
+            <Link
+              href="/dashboard/listings"
+              className="inline-flex h-10 items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white hover:bg-[#0f766e]"
+            >
+              Sell a Product
             </Link>
           )}
         </div>

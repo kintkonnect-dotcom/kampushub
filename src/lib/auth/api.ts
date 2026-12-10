@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import type { AuthContext } from "@/lib/auth/session";
+import {
+  AuthContextError,
+  loadAuthenticatedContext,
+  type AuthContext,
+} from "@/lib/auth/session";
 import {
   createServerSupabaseClient,
   isServerSupabaseConfigured,
 } from "@/lib/supabase/server";
 import { getProfileCompletionStatus } from "@/lib/profile-completion";
-import type { Profile, UserRole } from "@/lib/types";
+import type { UserRole } from "@/lib/types";
 
 export async function getApiAuthContext(): Promise<
   { ctx: AuthContext; errorResponse?: never } | { ctx?: never; errorResponse: NextResponse }
@@ -30,39 +34,35 @@ export async function getApiAuthContext(): Promise<
     };
   }
 
-  const [{ data: profileData }, { data: rolesData }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("*, university:universities(*), education:profile_education(*)")
-      .eq("id", user.id)
-      .maybeSingle(),
-    supabase.from("user_roles").select("role").eq("user_id", user.id),
-  ]);
+  let ctx: AuthContext;
+  try {
+    ctx = await loadAuthenticatedContext(supabase, user);
+  } catch (error) {
+    if (!(error instanceof AuthContextError)) {
+      throw error;
+    }
 
-  if (!profileData) {
     return {
-      errorResponse: NextResponse.json({ error: "User profile not found." }, { status: 403 }),
+      errorResponse: NextResponse.json(
+        {
+          error:
+            error.code === "profile_missing"
+              ? "Account profile setup is incomplete. Contact support."
+              : "Account information is temporarily unavailable.",
+          code: error.code.toUpperCase(),
+        },
+        { status: error.code === "profile_missing" ? 403 : 503 }
+      ),
     };
   }
 
-  if (profileData.is_suspended) {
+  if (ctx.profile.is_suspended) {
     return {
       errorResponse: NextResponse.json({ error: "Account is suspended." }, { status: 403 }),
     };
   }
 
-  const roles = (rolesData ?? []).map((r) => r.role as UserRole);
-  return {
-    ctx: {
-      userId: user.id,
-      email: user.email ?? profileData.email,
-      profile: {
-        ...(profileData as Profile),
-        roles,
-      },
-      roles,
-    },
-  };
+  return { ctx };
 }
 
 export async function requireApiRole(allowedRoles: UserRole[]) {
@@ -90,6 +90,16 @@ export async function requireApiAdmin() {
 
 export function requireCompletedProfile(ctx: AuthContext): NextResponse | null {
   if (ctx.roles.includes("admin")) return null;
+
+  if (!ctx.profileEducationAvailable) {
+    return NextResponse.json(
+      {
+        error: "Academic profile setup is unavailable. The required database migration may be missing.",
+        code: "PROFILE_SCHEMA_UNAVAILABLE",
+      },
+      { status: 503 }
+    );
+  }
 
   const completion = getProfileCompletionStatus(ctx.profile);
   if (completion.complete) return null;

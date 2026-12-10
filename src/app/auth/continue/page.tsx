@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getOptionalAuthContext } from "@/lib/auth/session";
+import { getProfileCompletionStatus } from "@/lib/profile-completion";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +13,14 @@ export default async function AuthContinuePage() {
   if (ctx.profile.is_suspended) {
     redirect("/suspended");
   }
-  if (!ctx.profile.onboarding_completed) {
+  if (ctx.roles.includes("admin")) {
+    redirect("/");
+  }
+  if (
+    !ctx.profileEducationAvailable ||
+    !getProfileCompletionStatus(ctx.profile).complete
+  ) {
     redirect("/onboarding");
   }
-
-  redirect(ctx.roles.includes("admin") ? "/" : "/marketplace");
+  redirect("/marketplace");
 }

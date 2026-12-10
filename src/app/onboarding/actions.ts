@@ -21,6 +21,14 @@ export async function completeOnboardingAction(formData: {
   requestVerification: boolean;
 }) {
   const ctx = await requireAuth({ allowUnboarded: true });
+  if (!ctx.profileEducationAvailable) {
+    return {
+      ok: false,
+      error:
+        "Academic profile storage is unavailable. Ask an administrator to verify the required Supabase migration and RLS policies.",
+    };
+  }
+
   const parsed = onboardingSchema.safeParse(formData);
 
   if (!parsed.success) {
@@ -51,7 +59,8 @@ export async function completeOnboardingAction(formData: {
     .eq("id", ctx.userId);
 
   if (profileError) {
-    return { ok: false, error: profileError.message };
+    console.error("Onboarding profile update failed", { code: profileError.code });
+    return { ok: false, error: "We couldn’t save your profile. Please try again." };
   }
 
   const { error: educationError } = await supabase.from("profile_education").upsert(
@@ -66,7 +75,8 @@ export async function completeOnboardingAction(formData: {
     { onConflict: "user_id" }
   );
   if (educationError) {
-    return { ok: false, error: educationError.message };
+    console.error("Onboarding education update failed", { code: educationError.code });
+    return { ok: false, error: "We couldn’t save your academic details. Please try again." };
   }
 
   // Sync non-admin roles cleanly (admin role is never touched by user onboarding)
@@ -90,7 +100,8 @@ export async function completeOnboardingAction(formData: {
       }))
     );
     if (roleInsertError) {
-      return { ok: false, error: roleInsertError.message };
+      console.error("Onboarding role update failed", { code: roleInsertError.code });
+      return { ok: false, error: "We couldn’t update your account roles. Please try again." };
     }
   }
 
@@ -104,7 +115,8 @@ export async function completeOnboardingAction(formData: {
       status: "pending",
     });
     if (verificationError) {
-      return { ok: false, error: verificationError.message };
+      console.error("Onboarding verification request failed", { code: verificationError.code });
+      return { ok: false, error: "We couldn’t submit your verification request. Please try again." };
     }
   }
 

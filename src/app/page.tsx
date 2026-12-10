@@ -6,7 +6,6 @@ import {
   MessageSquare,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Truck,
   Wrench,
 } from "lucide-react";
@@ -137,29 +136,26 @@ export default async function HomePage() {
               </form>
 
               <div className="flex flex-wrap gap-3 pt-1">
-                <Link href="/marketplace">
-                  <Button variant="secondary" size="sm">
-                    <ShoppingBag className="h-4 w-4 text-[#0f2942]" />
-                    Browse Products
-                  </Button>
+                <Link
+                  href="/marketplace"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3 text-sm font-medium text-[#0f2942] hover:bg-slate-100"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  Browse Products
                 </Link>
-                <Link href="/services">
-                  <Button variant="secondary" size="sm">
-                    <Wrench className="h-4 w-4 text-[#0f2942]" />
-                    Explore Services
-                  </Button>
+                <Link
+                  href="#campus-services"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3 text-sm font-medium text-[#0f2942] hover:bg-slate-100"
+                >
+                  <Wrench className="h-4 w-4" />
+                  Explore Services
                 </Link>
-                <Link href="/accommodation">
-                  <Button variant="secondary" size="sm">
-                    <Building2 className="h-4 w-4 text-[#0f2942]" />
-                    Find Accommodation
-                  </Button>
-                </Link>
-                <Link href="/assistant">
-                  <Button variant="secondary" size="sm">
-                    <Sparkles className="h-4 w-4 text-[#0d9488]" />
-                    Ask AI Assistant
-                  </Button>
+                <Link
+                  href="#student-accommodation"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3 text-sm font-medium text-[#0f2942] hover:bg-slate-100"
+                >
+                  <Building2 className="h-4 w-4" />
+                  Find Accommodation
                 </Link>
               </div>
             </div>
@@ -276,7 +272,7 @@ export default async function HomePage() {
 
           {/* Services & Accommodation Highlights */}
           <section className="grid gap-6 lg:grid-cols-2">
-            <Card>
+            <Card id="campus-services">
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
                   <CardTitle>Campus Services</CardTitle>
@@ -284,7 +280,7 @@ export default async function HomePage() {
                     Design, tutoring, repairs, laundry, and more
                   </p>
                 </div>
-                <Link href="/services" className="text-xs font-medium text-[#0d9488] hover:underline">
+                <Link href="/#campus-services" className="text-xs font-medium text-[#0d9488] hover:underline">
                   Explore
                 </Link>
               </CardHeader>
@@ -293,10 +289,9 @@ export default async function HomePage() {
                   <p className="text-sm text-slate-500 py-4">No active service listings yet.</p>
                 ) : (
                   featuredServices.map((svc) => (
-                    <Link
+                    <div
                       key={svc.id}
-                      href={`/services/${svc.id}`}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+                      className="flex items-center justify-between rounded-lg border border-slate-200 p-3"
                     >
                       <div>
                         <p className="text-sm font-semibold text-slate-900">{svc.title}</p>
@@ -307,13 +302,13 @@ export default async function HomePage() {
                       <span className="text-sm font-bold text-[#0f2942]">
                         From {formatNaira(svc.price_min_kobo)}
                       </span>
-                    </Link>
+                    </div>
                   ))
                 )}
               </CardContent>
             </Card>
 
-            <Card>
+            <Card id="student-accommodation">
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
                   <CardTitle>Student Accommodation</CardTitle>
@@ -321,7 +316,7 @@ export default async function HomePage() {
                     Request inspections before any rental commitment
                   </p>
                 </div>
-                <Link href="/accommodation" className="text-xs font-medium text-[#0d9488] hover:underline">
+                <Link href="/#student-accommodation" className="text-xs font-medium text-[#0d9488] hover:underline">
                   Explore
                 </Link>
               </CardHeader>
@@ -330,10 +325,9 @@ export default async function HomePage() {
                   <p className="text-sm text-slate-500 py-4">No available properties yet.</p>
                 ) : (
                   featuredProperties.map((prop) => (
-                    <Link
+                    <div
                       key={prop.id}
-                      href={`/accommodation/${prop.id}`}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+                      className="flex items-center justify-between rounded-lg border border-slate-200 p-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -347,7 +341,7 @@ export default async function HomePage() {
                       <span className="text-sm font-bold text-[#0f2942]">
                         {formatNaira(prop.rent_kobo)}
                       </span>
-                    </Link>
+                    </div>
                   ))
                 )}
               </CardContent>
