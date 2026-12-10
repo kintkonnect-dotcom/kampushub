@@ -56,6 +56,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Missing serviceId or propertyId." }, { status: 400 });
   }
 
+  if (!providerOrAgentId) {
+    return NextResponse.json(
+      { error: "Booking provider or agent could not be determined." },
+      { status: 500 }
+    );
+  }
+
   if (providerOrAgentId === ctx.userId) {
     return NextResponse.json({ error: "You cannot book your own listing." }, { status: 400 });
   }
