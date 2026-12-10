@@ -1,0 +1,42 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.*
+.yarn/*
+
+# Testing & coverage
+coverage
+test-results
+playwright-report
+
+# Next.js & builds
+.next/
+out/
+build/
+dist/
+next-env.d.ts
+
+# Vercel
+.vercel
+
+# Environment variables (local secrets must never be committed)
+.env
+.env.*
+!.env.example
+
+# Logs & debug
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.pem
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.swp
+*.swo
