@@ -61,7 +61,9 @@ export default async function MarketplacePage({
       marketplaceError = true;
       console.error("Marketplace filters failed", {
         categoriesCode: categoriesError?.code,
+        categoriesMessage: categoriesError?.message,
         universitiesCode: universitiesError?.code,
+        universitiesMessage: universitiesError?.message,
       });
     }
     categories = catData ?? [];
@@ -93,7 +95,10 @@ export default async function MarketplacePage({
     const { data: prodData, error: productsError } = await query.limit(48);
     if (productsError) {
       marketplaceError = true;
-      console.error("Marketplace product query failed", { code: productsError.code });
+      console.error("Marketplace product query failed", {
+        code: productsError.code,
+        message: productsError.message,
+      });
     }
     products = (prodData ?? []).map((p) => ({
       ...p,

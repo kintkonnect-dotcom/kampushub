@@ -4,12 +4,19 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
+  CreditCard,
   GraduationCap,
+  Home,
+  LayoutDashboard,
   LogOut,
   Menu,
+  Package,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Store,
+  UserRound,
   Wallet,
   X,
 } from "lucide-react";
@@ -44,6 +51,8 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+  const [signOutError, setSignOutError] = React.useState<string | null>(null);
 
   const isAdmin = user.roles.includes("admin");
   const hasAny = (allowed?: UserRole[]) => {
@@ -52,7 +61,19 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
   };
 
   const allNavItems: NavItem[] = [
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/", label: "Home", icon: Home },
     { href: "/marketplace", label: "Browse Marketplace", icon: ShoppingBag },
+    { href: "/dashboard/orders", label: "Orders", icon: Package },
+    { href: "/dashboard/profile", label: "My Profile", icon: UserRound },
+    { href: "/dashboard/settings", label: "Settings", icon: Settings },
+    { href: "/dashboard/subscriptions", label: "Subscriptions", icon: CreditCard },
+    {
+      href: "/dashboard/notifications",
+      label: "Notifications",
+      icon: Bell,
+      badgeCount: user.unreadNotifications,
+    },
     {
       href: "/dashboard/listings",
       label: "My Listings",
@@ -74,17 +95,28 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
     : [];
 
   async function handleSignOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      const { error } = await createClient().auth.signOut();
+      if (error) {
+        setSignOutError("Could not sign out. Please try again.");
+        return;
+      }
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   const renderLinks = (items: NavItem[], onSelect?: () => void) =>
     items.map((item) => {
       const Icon = item.icon;
       const active =
-        item.href === "/dashboard" || item.href === "/admin"
+        item.href === "/" || item.href === "/dashboard" || item.href === "/admin"
           ? pathname === item.href
           : pathname.startsWith(item.href);
 
@@ -163,13 +195,19 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
         </div>
 
         <div className="border-t border-slate-200 p-3">
+          {signOutError && (
+            <p role="alert" className="mb-2 px-2 text-xs text-red-700">
+              {signOutError}
+            </p>
+          )}
           <Button
             variant="ghost"
             className="w-full justify-start text-slate-600"
             onClick={handleSignOut}
+            disabled={signingOut}
           >
             <LogOut className="h-4 w-4" />
-            Sign out
+            {signingOut ? "Signing out…" : "Sign out"}
           </Button>
         </div>
       </aside>
@@ -207,13 +245,19 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
               </nav>
             </div>
           )}
+          {signOutError && (
+            <p role="alert" className="text-center text-xs text-red-700">
+              {signOutError}
+            </p>
+          )}
           <Button
             variant="outline"
             className="w-full"
             onClick={handleSignOut}
+            disabled={signingOut}
           >
             <LogOut className="h-4 w-4" />
-            Sign out
+            {signingOut ? "Signing out…" : "Sign out"}
           </Button>
         </div>
       )}

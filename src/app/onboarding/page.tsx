@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function OnboardingPage() {
   const ctx = await requireAuth({ allowUnboarded: true });
   if (ctx.roles.includes("admin")) {
-    redirect("/auth/continue");
+    redirect("/admin");
   }
   const profileComplete =
     ctx.profileEducationAvailable && getProfileCompletionStatus(ctx.profile).complete;
