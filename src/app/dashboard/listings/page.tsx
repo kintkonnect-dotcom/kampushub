@@ -77,6 +77,44 @@ export default async function SellerListingsPage() {
           />
         )}
       </main>
+
+      <div>
+        <Link href="/marketplace" className="text-sm font-medium text-teal-700 hover:underline">
+          Back to marketplace
+        </Link>
+        <h1 className="mt-3 text-2xl font-bold text-slate-900">Your product listings</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Publish and manage items for your campus community.
+        </p>
+      </div>
+
+      {!profileComplete ? (
+        <NoticeBanner
+          tone="warning"
+          title="Complete campus onboarding first"
+          message="Your institution and academic profile must be complete before you can publish listings."
+          actionHref="/onboarding"
+          actionLabel="Continue onboarding"
+        />
+      ) : categoriesError || productsError ? (
+        <NoticeBanner
+          tone="danger"
+          title="Listings are temporarily unavailable"
+          message="We couldn’t load your categories or listings. Please try again later."
+        />
+      ) : !categories?.length ? (
+        <NoticeBanner
+          tone="warning"
+          title="Product categories are not configured"
+          message="Ask an administrator to configure product categories before creating a listing."
+        />
+      ) : (
+        <SellerListingsManager
+          categories={categories}
+          products={products ?? []}
+          isAdmin={ctx.roles.includes("admin")}
+        />
+      )}
     </div>
   );
 }

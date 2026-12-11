@@ -142,7 +142,7 @@ export async function POST(request: Request) {
             },
           }
         : {}),
-    });
+          });
 
     await writeAuditLog({
       actorId: ctx.userId,

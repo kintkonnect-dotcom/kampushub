@@ -4,13 +4,14 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   CreditCard,
   GraduationCap,
   Home,
   LayoutDashboard,
   LogOut,
   Menu,
-  Bell,
+  Package,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -63,6 +64,7 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/", label: "Home", icon: Home },
     { href: "/marketplace", label: "Browse Marketplace", icon: ShoppingBag },
+    { href: "/dashboard/orders", label: "Orders", icon: Package },
     { href: "/dashboard/profile", label: "My Profile", icon: UserRound },
     { href: "/dashboard/settings", label: "Settings", icon: Settings },
     { href: "/dashboard/subscriptions", label: "Subscriptions", icon: CreditCard },
@@ -108,10 +110,10 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
   const renderLinks = (items: NavItem[], onSelect?: () => void) =>
     items.map((item) => {
       const Icon = item.icon;
-      const active =
-        item.href === "/"
-          ? pathname === "/"
-          : item.href === "/dashboard" || item.href === "/admin"
+            const active =
+        item.href === "/" ||
+        item.href === "/dashboard" ||
+        item.href === "/admin"
           ? pathname === item.href
           : pathname.startsWith(item.href);
 
@@ -234,6 +236,11 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
                 {renderLinks(adminItems, () => setMobileMenuOpen(false))}
               </nav>
             </div>
+          )}
+          {signOutError && (
+            <p role="alert" className="text-center text-xs text-red-700">
+              {signOutError}
+            </p>
           )}
           <Button
             variant="outline"

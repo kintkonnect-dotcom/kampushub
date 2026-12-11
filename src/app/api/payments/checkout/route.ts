@@ -32,30 +32,30 @@ export async function POST(request: Request) {
   }
 
   const provider = parsed.data.provider;
+  if (!isPaymentProviderConfigured(provider)) {
+    return NextResponse.json(
+      {
+        error:
+          provider === "paystack"
+            ? "A Paystack test-mode secret key is not configured."
+            : "STRIPE_SECRET_KEY is not configured in environment variables.",
+      },
+      { status: 503 }
+    );
+  }
+
+  const origin = getConfiguredAppOrigin();
+  if (!origin) {
+    return NextResponse.json(
+      { error: "Set a valid NEXT_PUBLIC_APP_URL before starting checkout." },
+      { status: 503 }
+    );
+  }
+
   const paymentId = crypto.randomUUID();
   const providerImpl = getPaymentProvider(provider);
 
   if (parsed.data.paymentKind === "order") {
-    if (!isPaymentProviderConfigured(provider)) {
-      return NextResponse.json(
-        {
-          error:
-            provider === "paystack"
-              ? "A Paystack test-mode secret key is not configured."
-              : "STRIPE_SECRET_KEY is not configured in environment variables.",
-        },
-        { status: 503 }
-      );
-    }
-
-    const origin = getConfiguredAppOrigin();
-    if (!origin) {
-      return NextResponse.json(
-        { error: "Set a valid NEXT_PUBLIC_APP_URL before starting checkout." },
-        { status: 503 }
-      );
-    }
-
     const { data: order } = await admin
       .from("orders")
       .select("*, product:products(title)")
@@ -69,52 +69,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Order is already paid." }, { status: 400 });
     }
 
-    const nowIso = new Date().toISOString();
-    const { data: activeSubscription, error: subscriptionError } = await admin
-      .from("subscriptions")
-      .select("plan:subscription_plans(commission_bps)")
-      .eq("user_id", order.seller_id)
-      .eq("status", "active")
-      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-      .order("starts_at", { ascending: false, nullsFirst: false })
-      .limit(1)
+    const { data: settings } = await admin
+      .from("platform_settings")
+      .select("commission_bps")
+      .eq("id", 1)
       .maybeSingle();
-    if (subscriptionError) {
-      console.error("Seller commission plan lookup failed", { code: subscriptionError.code });
-      return NextResponse.json({ error: "Could not determine the seller commission rate." }, { status: 503 });
-    }
 
-    let commissionBps: number | null = null;
-    if (activeSubscription) {
-      const activePlan = Array.isArray(activeSubscription.plan)
-        ? activeSubscription.plan[0]
-        : activeSubscription.plan;
-      commissionBps = activePlan?.commission_bps ?? null;
-    }
-    if (!activeSubscription) {
-      const { data: freePlan, error: freePlanError } = await admin
-        .from("subscription_plans")
-        .select("commission_bps")
-        .eq("id", "free")
-        .eq("is_active", true)
-        .maybeSingle();
-      if (freePlanError || !freePlan) {
-        console.error("Default seller commission plan is unavailable", {
-          code: freePlanError?.code,
-        });
-        return NextResponse.json({ error: "Could not determine the seller commission rate." }, { status: 503 });
-      }
-      commissionBps = freePlan.commission_bps;
-    }
-    if (
-      commissionBps === null ||
-      !Number.isInteger(commissionBps) ||
-      commissionBps < 0 ||
-      commissionBps > 2500
-    ) {
-      console.error("Seller commission rate is invalid", { sellerId: order.seller_id });
-      return NextResponse.json({ error: "The seller commission rate is not configured correctly." }, { status: 503 });
-    }
+    const commissionBps = Number(settings?.commission_bps ?? 300);
     const grossAmountKobo = Number(order.total_amount_kobo);
     const split = calculateCommissionSplit(Number(order.agreed_amount_kobo), commissionBps);
 
@@ -211,48 +172,20 @@ export async function POST(request: Request) {
   }
 
   if (Number(plan.price_kobo) === 0) {
-    const { data: sub, error: freeSubscriptionError } = await admin
+    const expiresAt = new Date(Date.now() + Number(plan.duration_days) * 24 * 60 * 60 * 1000).toISOString();
+    const { data: sub } = await admin
       .from("subscriptions")
       .insert({
         user_id: ctx.userId,
         plan_id: plan.id,
         status: "active",
         starts_at: new Date().toISOString(),
-        expires_at: null,
+        expires_at: expiresAt,
       })
       .select("id")
       .single();
 
-    if (freeSubscriptionError || !sub) {
-      console.error("Free subscription activation failed", {
-        code: freeSubscriptionError?.code,
-      });
-      return NextResponse.json(
-        { error: "Could not activate the free subscription plan." },
-        { status: 500 }
-      );
-    }
-
     return NextResponse.json({ activatedFree: true, subscriptionId: sub?.id });
-  }
-
-  if (!isPaymentProviderConfigured(provider)) {
-    return NextResponse.json(
-      {
-        error:
-          provider === "paystack"
-            ? "A Paystack test-mode secret key is not configured."
-            : "STRIPE_SECRET_KEY is not configured in environment variables.",
-      },
-      { status: 503 }
-    );
-  }
-  const origin = getConfiguredAppOrigin();
-  if (!origin) {
-    return NextResponse.json(
-      { error: "Set a valid NEXT_PUBLIC_APP_URL before starting checkout." },
-      { status: 503 }
-    );
   }
 
   const { data: sub, error: subErr } = await admin
@@ -277,40 +210,21 @@ export async function POST(request: Request) {
       ? `${origin}/dashboard/subscriptions?provider=stripe&session_id={CHECKOUT_SESSION_ID}`
       : `${origin}/dashboard/subscriptions?provider=paystack`;
 
-  let session: CheckoutSessionResult;
-  try {
-    session = await providerImpl.createCheckoutSession({
-      paymentId,
-      paymentKind: "subscription",
-      referenceId: sub.id,
-      userId: ctx.userId,
-      customerEmail: ctx.email,
-      title: `KAMPUSHUB ${plan.name} Plan`,
-      description: plan.description,
-      amountKobo: Number(plan.price_kobo),
-      currency: "NGN",
-      successUrl,
-      cancelUrl: `${origin}/dashboard/subscriptions?cancelled=1`,
-    });
-  } catch (error) {
-    console.error("Subscription checkout initialization failed", {
-      provider,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-    });
-    const { error: cancelError } = await admin
-      .from("subscriptions")
-      .update({ status: "cancelled", cancelled_at: new Date().toISOString() })
-      .eq("id", sub.id);
-    if (cancelError) {
-      console.error("Failed to cancel uninitialized subscription", { code: cancelError.code });
-    }
-    return NextResponse.json(
-      { error: "Could not initialize subscription checkout." },
-      { status: 502 }
-    );
-  }
+  const session = await providerImpl.createCheckoutSession({
+    paymentId,
+    paymentKind: "subscription",
+    referenceId: sub.id,
+    userId: ctx.userId,
+    customerEmail: ctx.email,
+    title: `KAMPUSHUB ${plan.name} Plan`,
+    description: plan.description,
+    amountKobo: Number(plan.price_kobo),
+    currency: "NGN",
+    successUrl,
+    cancelUrl: `${origin}/dashboard/subscriptions?cancelled=1`,
+  });
 
-  const { error: paymentInsertError } = await admin.from("payments").insert({
+  await admin.from("payments").insert({
     id: paymentId,
     user_id: ctx.userId,
     subscription_id: sub.id,
@@ -325,24 +239,6 @@ export async function POST(request: Request) {
     status: "pending",
     is_test_mode: session.isTestMode,
   });
-  if (paymentInsertError) {
-    console.error("Subscription payment record creation failed", {
-      code: paymentInsertError.code,
-    });
-    const { error: cancelError } = await admin
-      .from("subscriptions")
-      .update({ status: "cancelled", cancelled_at: new Date().toISOString() })
-      .eq("id", sub.id);
-    if (cancelError) {
-      console.error("Failed to cancel subscription without payment record", {
-        code: cancelError.code,
-      });
-    }
-    return NextResponse.json(
-      { error: "Checkout could not be recorded. The subscription was not activated." },
-      { status: 503 }
-    );
-  }
 
   return NextResponse.json({
     checkoutUrl: session.checkoutUrl,

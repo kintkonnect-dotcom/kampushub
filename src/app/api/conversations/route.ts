@@ -233,7 +233,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Could not send the initial message." }, { status: 500 });
   }
 
-  await createNotification({
+    await createNotification({
     userId: parsed.data.recipientId,
     type: "new_message",
     title: `New message from ${ctx.profile.full_name}`,

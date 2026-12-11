@@ -60,6 +60,7 @@ export function ProductActions({
     paymentReturn.cancelled ? paymentReturn.orderId : null
   );
   const verificationAttempted = React.useRef<string | null>(null);
+
   const paymentProviderReady = paymentProviders.some(
     (provider) => provider.id === paymentProvider && provider.configured
   );

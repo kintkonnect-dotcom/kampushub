@@ -60,7 +60,7 @@ export async function completeOnboardingAction(formData: {
   );
   if (educationError) {
     console.error("Onboarding education update failed", { code: educationError.code });
-    return { ok: false, error: "We couldn’t save your academic details. Please try again." };
+    return { ok: false, error: "We couldnâ€™t save your academic details. Please try again." };
   }
 
   const { error: profileError } = await supabase
@@ -76,7 +76,7 @@ export async function completeOnboardingAction(formData: {
 
   if (profileError) {
     console.error("Onboarding profile update failed", { code: profileError.code });
-    return { ok: false, error: "We couldn’t save your profile. Please try again." };
+    return { ok: false, error: "We couldnâ€™t save your profile. Please try again." };
   }
 
   const existingSelfAssignableRoles = ctx.roles.filter(
@@ -93,7 +93,7 @@ export async function completeOnboardingAction(formData: {
       .in("role", toRemove);
     if (roleDeleteError) {
       console.error("Onboarding role removal failed", { code: roleDeleteError.code });
-      return { ok: false, error: "We couldn’t update your account roles. Please try again." };
+      return { ok: false, error: "We couldnâ€™t update your account roles. Please try again." };
     }
   }
 
@@ -106,11 +106,12 @@ export async function completeOnboardingAction(formData: {
     );
     if (roleInsertError) {
       console.error("Onboarding role update failed", { code: roleInsertError.code });
-      return { ok: false, error: "We couldn’t update your account roles. Please try again." };
+      return { ok: false, error: "We couldnâ€™t update your account roles. Please try again." };
     }
   }
 
   if (data.requestVerification && (data.institutionalEmail || data.idNumber)) {
+
     const { data: verificationRequest, error: verificationError } = await supabase
       .from("verification_requests")
       .insert({
@@ -123,9 +124,15 @@ export async function completeOnboardingAction(formData: {
       })
       .select("id")
       .single();
+
     if (verificationError || !verificationRequest) {
-      console.error("Onboarding verification request failed", { code: verificationError?.code });
-      return { ok: false, error: "We couldn’t submit your verification request. Please try again." };
+      console.error("Onboarding verification request failed", {
+        code: verificationError?.code,
+      });
+      return {
+        ok: false,
+        error: "We couldn't submit your verification request. Please try again.",
+      };
     }
     await Promise.all([
       createNotification({

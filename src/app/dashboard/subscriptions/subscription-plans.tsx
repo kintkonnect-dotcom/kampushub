@@ -5,10 +5,19 @@ import { useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Label, Select } from "@/components/ui/input";
-import type { PaymentProviderOption, SupportedPaymentProvider } from "@/lib/payments/types";
+import type { getAvailablePaymentProviders } from "@/lib/payments";
+import type { SupportedPaymentProvider } from "@/lib/payments/types";
 import { formatNaira } from "@/lib/utils";
+
+type PaymentProviderOption = ReturnType<typeof getAvailablePaymentProviders>[number];
 
 interface SubscriptionPlan {
   id: string;
@@ -40,9 +49,12 @@ interface SubscriptionPlansProps {
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function getError(value: unknown): string | null {
-  if (typeof value !== "object" || value === null || !("error" in value)) return null;
-  return typeof value.error === "string" ? value.error : null;
+  return isRecord(value) && typeof value.error === "string" ? value.error : null;
 }
 
 export function SubscriptionPlans({
@@ -70,8 +82,7 @@ export function SubscriptionPlans({
   );
 
   React.useEffect(() => {
-    if (paymentReturn.cancelled) return;
-    if (!paymentReturn.provider || !paymentReturn.reference) return;
+    if (paymentReturn.cancelled || !paymentReturn.provider || !paymentReturn.reference) return;
 
     const key = `${paymentReturn.provider}:${paymentReturn.reference}`;
     if (verificationAttempted.current === key) return;
@@ -97,12 +108,7 @@ export function SubscriptionPlans({
           });
           return;
         }
-        if (
-          typeof result !== "object" ||
-          result === null ||
-          !("paymentKind" in result) ||
-          result.paymentKind !== "subscription"
-        ) {
+        if (!isRecord(result) || result.paymentKind !== "subscription") {
           setNotice({
             error: true,
             text: "The verified payment does not belong to a subscription. Your plan status is unchanged.",
@@ -140,30 +146,16 @@ export function SubscriptionPlans({
         }),
       });
       const result: unknown = await response.json().catch(() => null);
-
       if (!response.ok) {
-        setNotice({
-          error: true,
-          text: getError(result) ?? "Could not start subscription checkout.",
-        });
+        setNotice({ error: true, text: getError(result) ?? "Could not start subscription checkout." });
         return;
       }
-      if (
-        typeof result === "object" &&
-        result !== null &&
-        "activatedFree" in result &&
-        result.activatedFree === true
-      ) {
+      if (isRecord(result) && result.activatedFree === true) {
         setNotice({ error: false, text: "Your free plan has been activated." });
         router.refresh();
         return;
       }
-      if (
-        typeof result !== "object" ||
-        result === null ||
-        !("checkoutUrl" in result) ||
-        typeof result.checkoutUrl !== "string"
-      ) {
+      if (!isRecord(result) || typeof result.checkoutUrl !== "string") {
         setNotice({ error: true, text: "Checkout did not return a valid payment link." });
         return;
       }
@@ -187,11 +179,6 @@ export function SubscriptionPlans({
           }`}
         >
           {visibleNotice.text}
-        </p>
-      )}
-      {!visibleNotice && paymentReturn.provider && !paymentReturn.reference && (
-        <p role="status" className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-          Waiting for the payment reference. The subscription is not marked active until server verification.
         </p>
       )}
       {loadError ? (
@@ -221,11 +208,7 @@ export function SubscriptionPlans({
                 }
               >
                 {paymentProviders.map((provider) => (
-                  <option
-                    key={provider.id}
-                    value={provider.id}
-                    disabled={!provider.configured}
-                  >
+                  <option key={provider.id} value={provider.id} disabled={!provider.configured}>
                     {provider.id === "stripe"
                       ? "Stripe standard Checkout (test mode)"
                       : "Paystack (NGN test mode)"}
@@ -233,9 +216,6 @@ export function SubscriptionPlans({
                   </option>
                 ))}
               </Select>
-              <p className="text-xs text-slate-500">
-                Stripe is a separate platform checkout; it does not provide vendor payouts.
-              </p>
               {!paymentProviderReady && (
                 <p role="status" className="text-xs text-amber-800">
                   Configure this provider’s test secret key before subscribing.

@@ -12,7 +12,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, NoticeBanner } from "@/components/ui/state-blocks";
-import { cn } from "@/lib/utils";
+import { cn, formatNaira } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export default async function DashboardPage() {
   const supabase = await createServerSupabaseClient();
   const { data: recentOrders, error: ordersError } = await supabase
     .from("orders")
-    .select("id, order_number, status, payment_status, created_at, product:products(title)")
+    .select("id, order_number, status, payment_status, total_amount_kobo, created_at, product:products(title)")
     .or(`buyer_id.eq.${ctx.userId},seller_id.eq.${ctx.userId}`)
     .order("created_at", { ascending: false })
     .limit(5);
@@ -30,8 +30,7 @@ export default async function DashboardPage() {
     console.error("Dashboard recent orders query failed", { code: ordersError.code });
   }
 
-  const canManageListings =
-    ctx.roles.includes("seller") || ctx.roles.includes("admin");
+  const canManageListings = ctx.roles.includes("seller") || ctx.roles.includes("admin");
   const shortcuts = [
     ...(canManageListings
       ? [
@@ -50,7 +49,7 @@ export default async function DashboardPage() {
       icon: Wallet,
     },
     {
-      href: "#recent-orders",
+      href: "/dashboard/orders",
       label: "Orders",
       description: "Review your recent purchases and sales.",
       icon: Package,
@@ -130,9 +129,7 @@ export default async function DashboardPage() {
           <h2 id="recent-orders-heading" className="text-lg font-semibold text-slate-900">
             Recent orders
           </h2>
-          <p className="text-sm text-slate-600">
-            Orders where you are the buyer or seller.
-          </p>
+          <p className="text-sm text-slate-600">Orders where you are the buyer or seller.</p>
         </div>
         {ordersError ? (
           <NoticeBanner
@@ -143,13 +140,11 @@ export default async function DashboardPage() {
         ) : recentOrders?.length ? (
           <div className="space-y-2">
             {recentOrders.map((order) => {
-              const product = Array.isArray(order.product)
-                ? order.product[0]
-                : order.product;
+              const product = Array.isArray(order.product) ? order.product[0] : order.product;
               return (
                 <Link
                   key={order.id}
-                  href={`/dashboard/orders/${order.id}`}
+                  href="/dashboard/orders"
                   className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                 >
                   <Card className="transition-colors hover:border-teal-400">
@@ -163,13 +158,16 @@ export default async function DashboardPage() {
                           {new Date(order.created_at).toLocaleDateString()}
                         </p>
                       </div>
-                      <div className="flex gap-2 text-xs">
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 capitalize text-slate-700">
+                      <div className="flex items-center gap-3">
+                        <span className="font-medium text-slate-900">
+                          {formatNaira(Number(order.total_amount_kobo))}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-700">
                           {order.status.replaceAll("_", " ")}
                         </span>
                         <span
                           className={cn(
-                            "rounded-full px-2.5 py-1 capitalize",
+                            "rounded-full px-2.5 py-1 text-xs capitalize",
                             order.payment_status === "paid"
                               ? "bg-emerald-50 text-emerald-800"
                               : "bg-amber-50 text-amber-800"

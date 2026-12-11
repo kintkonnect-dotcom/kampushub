@@ -192,7 +192,6 @@ export async function POST(
       .select("user_id")
       .eq("conversation_id", id)
       .neq("user_id", ctx.userId);
-
     for (const other of others ?? []) {
       await createNotification({
         userId: other.user_id,
@@ -202,7 +201,7 @@ export async function POST(
         eventKey: `message:${msg.id}:recipient:${other.user_id}`,
       });
     }
-  }
+    }
 
   return NextResponse.json({ message: msg });
 }

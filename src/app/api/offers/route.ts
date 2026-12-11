@@ -88,7 +88,9 @@ export async function POST(request: Request) {
     type: "new_offer",
     title: `New offer: ${formatNaira(amountKobo)}`,
     body: `${ctx.profile.full_name} sent a price offer in your chat.`,
+
     eventKey: `offer:${offer.id}:created`,
+
   });
 
   return NextResponse.json({ offer });

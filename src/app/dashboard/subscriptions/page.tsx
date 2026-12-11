@@ -74,9 +74,9 @@ export default async function SubscriptionsPage({
         <p className="text-sm font-medium text-teal-700">Marketplace business tools</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900">Subscriptions</h1>
         <p className="mt-2 max-w-2xl text-sm text-slate-600">
-          Compare available plans for campus sellers and businesses. Plan terms are shown below;
-          automatic renewal is not currently enabled.
-        </p>
+
+          Compare available plans for campus sellers and businesses. Paid plans are one-time
+          purchases and do not automatically renew.        </p>
       </header>
       <SubscriptionPlans
         plans={plans}
