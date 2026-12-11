@@ -2,17 +2,25 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  CreditCard,
   GraduationCap,
+  Home,
+  LogOut,
   Menu,
+  Settings,
+  ShieldCheck,
   ShoppingBag,
+  UserRound,
   Wallet,
   Wrench,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { NotificationCenter } from "@/components/notifications/notification-center";
 
 interface NavbarProps {
   user: {
@@ -23,6 +31,7 @@ interface NavbarProps {
 }
 
 const PUBLIC_LINKS = [
+  { href: "/", label: "Home", icon: Home },
   { href: "/marketplace", label: "Marketplace", icon: ShoppingBag },
   { href: "/#campus-services", label: "Services", icon: Wrench },
   { href: "/#student-accommodation", label: "Accommodation", icon: Building2 },
@@ -30,7 +39,28 @@ const PUBLIC_LINKS = [
 
 export function Navbar({ user }: NavbarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+  const [signOutError, setSignOutError] = React.useState<string | null>(null);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      const { error } = await createClient().auth.signOut();
+      if (error) {
+        setSignOutError("Could not sign out. Please try again.");
+        return;
+      }
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -52,7 +82,10 @@ export function Navbar({ user }: NavbarProps) {
 
           <nav className="hidden md:flex items-center gap-1">
             {PUBLIC_LINKS.map((item) => {
-              const active = item.href === "/marketplace" && pathname.startsWith(item.href);
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : item.href === "/marketplace" && pathname.startsWith(item.href);
               const Icon = item.icon;
               return (
                 <Link
@@ -84,17 +117,62 @@ export function Navbar({ user }: NavbarProps) {
                 Wallet
               </Link>
             )}
+            {user && (
+              <>
+                <NotificationCenter userId={user.id} />
+                <Link
+                  href="/dashboard/subscriptions"
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                    pathname.startsWith("/dashboard/subscriptions")
+                      ? "bg-slate-100 text-[#0f2942]"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  )}
+                >
+                  <CreditCard className="h-4 w-4 text-[#0d9488]" />
+                  Plans
+                </Link>
+                <Link
+                  href="/dashboard/settings"
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                    pathname.startsWith("/dashboard/settings")
+                      ? "bg-slate-100 text-[#0f2942]"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  )}
+                >
+                  <Settings className="h-4 w-4 text-[#0d9488]" />
+                  Settings
+                </Link>
+              </>
+            )}
           </nav>
         </div>
 
         <div className="hidden md:flex items-center gap-2.5">
           {user ? (
+            <>
               <Link
-                href={user.isAdmin ? "/admin" : "/onboarding"}
-                className="inline-flex h-9 items-center justify-center rounded-md bg-[#0d9488] px-3 text-sm font-medium text-white transition-colors hover:bg-[#0f766e]"
+                href={user.isAdmin ? "/admin" : "/dashboard/profile"}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#0d9488] px-3 text-sm font-medium text-white transition-colors hover:bg-[#0f766e]"
               >
+                {user.isAdmin ? (
+                  <ShieldCheck className="h-4 w-4" />
+                ) : (
+                  <UserRound className="h-4 w-4" />
+                )}
                 {user.isAdmin ? "Admin dashboard" : "My profile"}
               </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+              >
+                <LogOut className="h-4 w-4" />
+                {signingOut ? "Signing out…" : "Sign out"}
+              </button>
+            </>
           ) : (
             <>
               <Link href="/login" className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">
@@ -116,6 +194,12 @@ export function Navbar({ user }: NavbarProps) {
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
+
+      {signOutError && (
+        <p role="alert" className="border-t border-red-100 bg-red-50 px-4 py-2 text-center text-sm text-red-700">
+          {signOutError}
+        </p>
+      )}
 
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2">
@@ -143,15 +227,57 @@ export function Navbar({ user }: NavbarProps) {
               Wallet
             </Link>
           )}
+          {user && (
+            <>
+              <div className="flex justify-end px-3 py-1">
+                <NotificationCenter userId={user.id} />
+              </div>
+              <Link
+                href={user.isAdmin ? "/admin" : "/dashboard/profile"}
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <UserRound className="h-4 w-4 text-[#0d9488]" />
+                My profile
+              </Link>
+              <Link
+                href="/dashboard/subscriptions"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <CreditCard className="h-4 w-4 text-[#0d9488]" />
+                Subscriptions
+              </Link>
+              <Link
+                href="/dashboard/settings"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Settings className="h-4 w-4 text-[#0d9488]" />
+                Settings
+              </Link>
+            </>
+          )}
           <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
             {user ? (
-              <Link
-                href={user.isAdmin ? "/admin" : "/onboarding"}
-                onClick={() => setMobileOpen(false)}
-                className="flex h-10 w-full items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white"
-              >
-                {user.isAdmin ? "Admin dashboard" : `My profile (${user.fullName})`}
-              </Link>
+              <>
+                <Link
+                  href={user.isAdmin ? "/admin" : "/dashboard/profile"}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex h-10 w-full items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white"
+                >
+                  {user.isAdmin ? "Admin dashboard" : `My profile (${user.fullName})`}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={signingOut}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-slate-200 px-4 text-sm font-medium text-slate-700 disabled:opacity-60"
+                >
+                  <LogOut className="h-4 w-4" />
+                  {signingOut ? "Signing out…" : "Sign out"}
+                </button>
+              </>
             ) : (
               <>
                 <Link

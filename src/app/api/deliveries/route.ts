@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Delivery job is no longer open." }, { status: 400 });
     }
 
-    await admin
+    const { error: deliveryUpdateError } = await admin
       .from("deliveries")
       .update({
         partner_id: ctx.userId,
@@ -57,17 +57,26 @@ export async function POST(request: Request) {
         accepted_at: new Date().toISOString(),
       })
       .eq("id", delivery.id);
+    if (deliveryUpdateError) {
+      console.error("Delivery assignment failed", { code: deliveryUpdateError.code });
+      return NextResponse.json({ error: "Could not assign delivery." }, { status: 500 });
+    }
 
-    await admin
+    const { error: orderUpdateError } = await admin
       .from("orders")
       .update({ status: "assigned_for_delivery" })
       .eq("id", order.id);
+    if (orderUpdateError) {
+      console.error("Order delivery status update failed", { code: orderUpdateError.code });
+      return NextResponse.json({ error: "Delivery assigned, but order status could not be updated." }, { status: 500 });
+    }
 
     await createNotification({
       userId: order.buyer_id,
       type: "delivery_assigned",
       title: `Delivery partner assigned for ${order.order_number}`,
       body: `${ctx.profile.full_name} accepted your campus delivery.`,
+      eventKey: `delivery:${delivery.id}:assigned`,
     });
 
     return NextResponse.json({ ok: true, status: "assigned" });
@@ -86,10 +95,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Not authorized for this delivery." }, { status: 403 });
     }
 
-    await admin.from("deliveries").update({ status: nextStatus }).eq("id", delivery.id);
-    if (nextStatus === "out_for_delivery") {
-      await admin.from("orders").update({ status: "out_for_delivery" }).eq("id", order.id);
+    const { error: deliveryUpdateError } = await admin
+      .from("deliveries")
+      .update({ status: nextStatus })
+      .eq("id", delivery.id);
+    if (deliveryUpdateError) {
+      console.error("Delivery status update failed", { code: deliveryUpdateError.code });
+      return NextResponse.json({ error: "Could not update delivery status." }, { status: 500 });
     }
+    if (nextStatus === "out_for_delivery") {
+      const { error: orderUpdateError } = await admin
+        .from("orders")
+        .update({ status: "out_for_delivery" })
+        .eq("id", order.id);
+      if (orderUpdateError) {
+        console.error("Order delivery status update failed", { code: orderUpdateError.code });
+        return NextResponse.json({ error: "Delivery advanced, but order status could not be updated." }, { status: 500 });
+      }
+    }
+    await createNotification({
+      userId: order.buyer_id,
+      type: `delivery_${nextStatus}`,
+      title: `Order ${order.order_number}: ${nextStatus.replaceAll("_", " ")}`,
+      body: "Your delivery status has been updated.",
+      eventKey: `delivery:${delivery.id}:status:${nextStatus}`,
+    });
 
     return NextResponse.json({ ok: true, status: nextStatus });
   }
@@ -136,7 +166,7 @@ export async function POST(request: Request) {
 
     const valid = verifyDeliveryPinHash(delivery.id, parsed.data.pin, delivery.pin_hash);
     if (!valid) {
-      await admin
+      const { error: deliveryUpdateError } = await admin
         .from("deliveries")
         .update({ pin_attempts: Number(delivery.pin_attempts) + 1 })
         .eq("id", delivery.id);
@@ -153,8 +183,12 @@ export async function POST(request: Request) {
         earnings_released: true,
       })
       .eq("id", delivery.id);
+    if (deliveryUpdateError) {
+      console.error("Delivery completion update failed", { code: deliveryUpdateError.code });
+      return NextResponse.json({ error: "Could not complete delivery." }, { status: 500 });
+    }
 
-    await admin
+    const { error: orderUpdateError } = await admin
       .from("orders")
       .update({
         status: "completed",
@@ -162,6 +196,10 @@ export async function POST(request: Request) {
         completed_at: nowIso,
       })
       .eq("id", order.id);
+    if (orderUpdateError) {
+      console.error("Order completion update failed", { code: orderUpdateError.code });
+      return NextResponse.json({ error: "Delivery completed, but order status could not be updated." }, { status: 500 });
+    }
 
     const { data: payment } = await admin
       .from("payments")
@@ -187,12 +225,14 @@ export async function POST(request: Request) {
         title: `Earnings released for ${order.order_number}`,
         body: "Buyer handover PIN verified! Your pending earnings have moved to your available wallet balance.",
         link: "/dashboard/wallet",
+        eventKey: `order:${order.id}:earnings_released`,
       }),
       createNotification({
         userId: order.buyer_id,
         type: "order_completed",
         title: `Order ${order.order_number} delivered`,
         body: "Thank you for confirming delivery on KAMPUSHUB.",
+        eventKey: `order:${order.id}:completed`,
       }),
     ]);
 

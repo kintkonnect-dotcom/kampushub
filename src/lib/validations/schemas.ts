@@ -169,6 +169,16 @@ export const commissionSettingsSchema = z.object({
   buyerSurchargeEnabled: z.boolean(),
 });
 
+export const notificationReadSchema = z
+  .object({
+    notificationId: z.string().uuid().optional(),
+    markAll: z.boolean().optional(),
+  })
+  .refine(
+    (data) => Boolean(data.notificationId) !== Boolean(data.markAll),
+    "Choose one notification or mark all notifications as read."
+  );
+
 export const aiDraftSchema = z.object({
   title: z.string().trim().min(3).max(140),
   category: z.string().trim().min(2).max(80),

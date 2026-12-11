@@ -4,12 +4,17 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  CreditCard,
   GraduationCap,
+  Home,
   LogOut,
   Menu,
+  Bell,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Store,
+  UserRound,
   Wallet,
   X,
 } from "lucide-react";
@@ -18,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import type { UserRole, VerificationStatus } from "@/lib/types";
 import { cn, ROLE_LABELS } from "@/lib/utils";
+import { NotificationCenter } from "@/components/notifications/notification-center";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -28,7 +34,6 @@ interface DashboardShellProps {
     universityName: string | null;
     verificationStatus: VerificationStatus;
     roles: UserRole[];
-    unreadNotifications: number;
   };
 }
 
@@ -37,13 +42,14 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: UserRole[];
-  badgeCount?: number;
 }
 
 export function DashboardShell({ children, user }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+  const [signOutError, setSignOutError] = React.useState<string | null>(null);
 
   const isAdmin = user.roles.includes("admin");
   const hasAny = (allowed?: UserRole[]) => {
@@ -52,7 +58,12 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
   };
 
   const allNavItems: NavItem[] = [
+    { href: "/", label: "Home", icon: Home },
     { href: "/marketplace", label: "Browse Marketplace", icon: ShoppingBag },
+    { href: "/dashboard/profile", label: "My Profile", icon: UserRound },
+    { href: "/dashboard/settings", label: "Settings", icon: Settings },
+    { href: "/dashboard/subscriptions", label: "Subscriptions", icon: CreditCard },
+    { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
     {
       href: "/dashboard/listings",
       label: "My Listings",
@@ -74,17 +85,30 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
     : [];
 
   async function handleSignOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      const { error } = await createClient().auth.signOut();
+      if (error) {
+        setSignOutError("Could not sign out. Please try again.");
+        return;
+      }
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   const renderLinks = (items: NavItem[], onSelect?: () => void) =>
     items.map((item) => {
       const Icon = item.icon;
       const active =
-        item.href === "/dashboard" || item.href === "/admin"
+        item.href === "/"
+          ? pathname === "/"
+          : item.href === "/dashboard" || item.href === "/admin"
           ? pathname === item.href
           : pathname.startsWith(item.href);
 
@@ -104,11 +128,6 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
             <Icon className={cn("h-4 w-4", active ? "text-teal-300" : "text-slate-500")} />
             <span>{item.label}</span>
           </span>
-          {typeof item.badgeCount === "number" && item.badgeCount > 0 && (
-            <span className="rounded-full bg-[#0d9488] px-2 py-0.5 text-[11px] font-semibold text-white">
-              {item.badgeCount}
-            </span>
-          )}
         </Link>
       );
     });
@@ -163,13 +182,19 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
         </div>
 
         <div className="border-t border-slate-200 p-3">
+          {signOutError && (
+            <p role="alert" className="mb-2 px-2 text-xs text-red-700">
+              {signOutError}
+            </p>
+          )}
           <Button
             variant="ghost"
             className="w-full justify-start text-slate-600"
             onClick={handleSignOut}
+            disabled={signingOut}
           >
             <LogOut className="h-4 w-4" />
-            Sign out
+            {signingOut ? "Signing out…" : "Sign out"}
           </Button>
         </div>
       </aside>
@@ -211,15 +236,19 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
             variant="outline"
             className="w-full"
             onClick={handleSignOut}
+            disabled={signingOut}
           >
             <LogOut className="h-4 w-4" />
-            Sign out
+            {signingOut ? "Signing out…" : "Sign out"}
           </Button>
         </div>
       )}
 
       {/* Main Content */}
       <main className="flex-1 md:pl-64">
+        <div className="flex h-14 items-center justify-end border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
+          <NotificationCenter userId={user.id} />
+        </div>
         <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
           {children}
         </div>

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createNotification, writeAuditLog } from "@/lib/audit";
 import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
+import { escapeNotificationHtml } from "@/lib/notifications/service";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createBookingSchema } from "@/lib/validations/schemas";
 
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
     type: "booking_request",
     title: `New ${parsed.data.bookingType} request: ${title}`,
     body: `${ctx.profile.full_name} sent a request.`,
+    eventKey: `booking:${booking.id}:requested`,
   });
 
   await writeAuditLog({
@@ -147,13 +149,36 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 
-  await admin.from("bookings").update({ status: body.status }).eq("id", booking.id);
+  const { error: updateError } = await admin
+    .from("bookings")
+    .update({ status: body.status })
+    .eq("id", booking.id);
+  if (updateError) {
+    console.error("Booking status update failed", { code: updateError.code });
+    return NextResponse.json({ error: "Could not update booking status." }, { status: 500 });
+  }
 
+  const recipientId = isProvider ? booking.requester_id : booking.provider_or_agent_id;
+  const { data: recipientProfile } = await admin
+    .from("profiles")
+    .select("email")
+    .eq("id", recipientId)
+    .maybeSingle();
   await createNotification({
-    userId: isProvider ? booking.requester_id : booking.provider_or_agent_id,
+    userId: recipientId,
     type: "booking_updated",
     title: `Booking marked ${body.status}`,
     body: `Your ${booking.booking_type} request status is now ${body.status}.`,
+    eventKey: `booking:${booking.id}:status:${body.status}`,
+    ...(body.status === "accepted" && recipientProfile?.email
+      ? {
+          email: {
+            to: recipientProfile.email,
+            subject: "Your KAMPUSHUB booking is confirmed",
+            html: `<p>Your ${escapeNotificationHtml(booking.booking_type)} booking request has been accepted.</p>`,
+          },
+        }
+      : {}),
   });
 
   return NextResponse.json({ ok: true });

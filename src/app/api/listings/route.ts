@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { writeAuditLog } from "@/lib/audit";
+import {
+  createNotification,
+  notifyAdministrators,
+} from "@/lib/notifications/service";
 import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import {
@@ -85,6 +89,26 @@ export async function POST(request: Request) {
       entityType: "product",
       entityId: prod.id,
     });
+
+    if (listingStatus === "pending") {
+      await Promise.all([
+        createNotification({
+          userId: ctx.userId,
+          type: "product_listing_submitted",
+          title: "Product listing submitted for review",
+          body: `“${parsed.data.title}” is awaiting administrator approval.`,
+          link: "/dashboard/listings",
+          eventKey: `product:${prod.id}:submitted`,
+        }),
+        notifyAdministrators({
+          type: "pending_product_review",
+          title: "Product listing needs review",
+          body: `${ctx.profile.full_name} submitted “${parsed.data.title}”.`,
+          link: "/admin",
+          eventKey: `product:${prod.id}:pending_review`,
+        }),
+      ]);
+    }
 
     return NextResponse.json({ id: prod.id, status: listingStatus, imagesSaved }, { status: 201 });
   }

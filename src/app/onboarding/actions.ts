@@ -2,6 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
+import {
+  createNotification,
+  escapeNotificationHtml,
+  notifyAdministrators,
+} from "@/lib/notifications/service";
 import { requireAuth } from "@/lib/auth/session";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { SelfAssignableRole } from "@/lib/types";
@@ -106,18 +111,39 @@ export async function completeOnboardingAction(formData: {
   }
 
   if (data.requestVerification && (data.institutionalEmail || data.idNumber)) {
-    const { error: verificationError } = await supabase.from("verification_requests").insert({
-      user_id: ctx.userId,
-      university_id: data.universityId,
-      institutional_email: data.institutionalEmail || null,
-      id_number: data.idNumber || null,
-      role_requested: "student",
-      status: "pending",
-    });
-    if (verificationError) {
-      console.error("Onboarding verification request failed", { code: verificationError.code });
+    const { data: verificationRequest, error: verificationError } = await supabase
+      .from("verification_requests")
+      .insert({
+        user_id: ctx.userId,
+        university_id: data.universityId,
+        institutional_email: data.institutionalEmail || null,
+        id_number: data.idNumber || null,
+        role_requested: "student",
+        status: "pending",
+      })
+      .select("id")
+      .single();
+    if (verificationError || !verificationRequest) {
+      console.error("Onboarding verification request failed", { code: verificationError?.code });
       return { ok: false, error: "We couldn’t submit your verification request. Please try again." };
     }
+    await Promise.all([
+      createNotification({
+        userId: ctx.userId,
+        type: "verification_submitted",
+        title: "Campus verification request submitted",
+        body: "We will notify you after an administrator reviews your request.",
+        link: "/dashboard/profile",
+        eventKey: `verification:${verificationRequest.id}:submitted`,
+      }),
+      notifyAdministrators({
+        type: "verification_pending",
+        title: "Campus verification needs review",
+        body: `${data.fullName} submitted a campus verification request.`,
+        link: "/admin",
+        eventKey: `verification:${verificationRequest.id}:pending_review`,
+      }),
+    ]);
   }
 
   await writeAuditLog({
@@ -133,6 +159,19 @@ export async function completeOnboardingAction(formData: {
       faculty: data.faculty,
       course_programme: data.courseProgramme,
       study_level: data.studyLevel,
+    },
+  });
+  await createNotification({
+    userId: ctx.userId,
+    type: "welcome",
+    title: `Welcome to KAMPUSHUB, ${data.fullName}`,
+    body: "Your campus marketplace profile is ready.",
+    link: "/marketplace",
+    eventKey: `user:${ctx.userId}:onboarding_welcome`,
+    email: {
+      to: ctx.email,
+      subject: "Welcome to KAMPUSHUB",
+      html: `<p>Welcome to KAMPUSHUB, ${escapeNotificationHtml(data.fullName)}. Your campus marketplace profile is ready.</p>`,
     },
   });
 

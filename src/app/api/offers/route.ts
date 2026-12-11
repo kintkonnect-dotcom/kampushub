@@ -88,6 +88,7 @@ export async function POST(request: Request) {
     type: "new_offer",
     title: `New offer: ${formatNaira(amountKobo)}`,
     body: `${ctx.profile.full_name} sent a price offer in your chat.`,
+    eventKey: `offer:${offer.id}:created`,
   });
 
   return NextResponse.json({ offer });
@@ -144,10 +145,14 @@ export async function PATCH(request: Request) {
         ? "rejected"
         : "withdrawn";
 
-  await admin
+  const { error: offerUpdateError } = await admin
     .from("offers")
     .update({ status: nextStatus, responded_at: new Date().toISOString() })
     .eq("id", offer.id);
+  if (offerUpdateError) {
+    console.error("Offer status update failed", { code: offerUpdateError.code });
+    return NextResponse.json({ error: "Could not update offer status." }, { status: 500 });
+  }
 
   await admin.from("messages").insert({
     conversation_id: offer.conversation_id,
@@ -162,6 +167,13 @@ export async function PATCH(request: Request) {
     action: `offer.${nextStatus}`,
     entityType: "offer",
     entityId: offer.id,
+  });
+  await createNotification({
+    userId: offer.proposer_id,
+    type: "offer_updated",
+    title: `Price offer ${nextStatus}`,
+    body: `${ctx.profile.full_name} ${nextStatus} your offer.`,
+    eventKey: `offer:${offer.id}:status:${nextStatus}`,
   });
 
   return NextResponse.json({ ok: true, status: nextStatus });

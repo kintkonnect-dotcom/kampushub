@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createNotification, writeAuditLog } from "@/lib/audit";
 import { requireApiAdmin } from "@/lib/auth/api";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { escapeNotificationHtml } from "@/lib/notifications/service";
 
 const reviewSchema = z.object({
   id: z.string().uuid(),
@@ -33,7 +34,7 @@ export async function PATCH(request: Request) {
     .update({ status: nextStatus })
     .eq("id", parsed.data.id)
     .eq("status", "pending")
-    .select("id, seller_id, title")
+    .select("id, seller_id, title, seller:profiles(email)")
     .maybeSingle();
 
   if (error) {
@@ -56,6 +57,7 @@ export async function PATCH(request: Request) {
     entityType: "product",
     entityId: listing.id,
   });
+  const seller = Array.isArray(listing.seller) ? listing.seller[0] : listing.seller;
   await createNotification({
     userId: listing.seller_id,
     type: "product_listing_reviewed",
@@ -65,6 +67,16 @@ export async function PATCH(request: Request) {
         ? `“${listing.title}” is approved and now appears in the marketplace.`
         : `“${listing.title}” was not approved for the marketplace.`,
     link: "/dashboard/listings",
+    eventKey: `product:${listing.id}:reviewed`,
+    ...(seller?.email
+      ? {
+          email: {
+            to: seller.email,
+            subject: `KAMPUSHUB listing ${parsed.data.decision}`,
+            html: `<p>Your product listing <strong>${escapeNotificationHtml(listing.title)}</strong> was ${parsed.data.decision}.</p>`,
+          },
+        }
+      : {}),
   });
 
   revalidatePath("/admin");

@@ -1,4 +1,3 @@
-import { Navbar } from "@/components/layout/navbar";
 import { WalletDashboard } from "@/app/dashboard/wallet/wallet-dashboard";
 import { requireAuth } from "@/lib/auth/session";
 import { getProfileCompletionStatus } from "@/lib/profile-completion";
@@ -35,15 +34,8 @@ export default async function WalletPage({ searchParams }: WalletPageProps) {
         : null;
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Navbar
-        user={{
-          id: ctx.userId,
-          fullName: ctx.profile.full_name,
-          isAdmin,
-        }}
-      />
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="space-y-6">
+      <main className="space-y-6">
         <div>
           <p className="text-sm font-medium text-teal-700">Account</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Wallet & earnings</h1>

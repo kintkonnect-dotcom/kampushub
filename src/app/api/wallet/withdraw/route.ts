@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notifyAdministrators } from "@/lib/notifications/service";
 import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { withdrawalRequestSchema } from "@/lib/validations/schemas";
@@ -126,6 +127,14 @@ export async function POST(request: Request) {
       { status: 409 }
     );
   }
+
+  await notifyAdministrators({
+    type: "withdrawal_pending",
+    title: "Withdrawal request needs review",
+    body: `${ctx.profile.full_name} requested a withdrawal of ₦${(amountKobo / 100).toLocaleString("en-NG")}.`,
+    link: "/admin",
+    eventKey: `withdrawal:${withdrawalId}:pending_review`,
+  });
 
   return NextResponse.json({ withdrawalId });
 }

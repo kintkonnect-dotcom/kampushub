@@ -216,18 +216,29 @@ export async function POST(request: Request) {
     },
   ]);
 
-  await admin.from("messages").insert({
-    conversation_id: conv.id,
-    sender_id: ctx.userId,
-    message_type: "text",
-    body: parsed.data.initialMessage,
-  });
+  const { data: initialMessage, error: initialMessageError } = await admin
+    .from("messages")
+    .insert({
+      conversation_id: conv.id,
+      sender_id: ctx.userId,
+      message_type: "text",
+      body: parsed.data.initialMessage,
+    })
+    .select("id")
+    .single();
+  if (initialMessageError || !initialMessage) {
+    console.error("Initial conversation message creation failed", {
+      code: initialMessageError?.code,
+    });
+    return NextResponse.json({ error: "Could not send the initial message." }, { status: 500 });
+  }
 
   await createNotification({
     userId: parsed.data.recipientId,
     type: "new_message",
     title: `New message from ${ctx.profile.full_name}`,
     body: parsed.data.subject,
+    eventKey: `message:${initialMessage.id}:recipient:${parsed.data.recipientId}`,
   });
 
   return NextResponse.json({ conversationId: conv.id });

@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { createNotification, writeAuditLog } from "@/lib/audit";
+import {
+  escapeNotificationHtml,
+  notifyAdministrators,
+} from "@/lib/notifications/service";
 import { requireApiAdmin } from "@/lib/auth/api";
 import {
   decryptWithdrawalAccountNumber,
@@ -89,7 +93,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Verification request not found." }, { status: 404 });
     }
 
-    await admin
+    const { error: requestUpdateError } = await admin
       .from("verification_requests")
       .update({
         status: decision,
@@ -98,14 +102,28 @@ export async function POST(request: Request) {
         reviewed_at: nowIso,
       })
       .eq("id", vr.id);
+    if (requestUpdateError) {
+      console.error("Verification request review failed", { code: requestUpdateError.code });
+      return NextResponse.json({ error: "Could not review verification request." }, { status: 500 });
+    }
 
-    await admin
+    const { error: profileUpdateError } = await admin
       .from("profiles")
       .update({
         verification_status: decision === "approved" ? "verified" : "rejected",
         verified_at: decision === "approved" ? nowIso : null,
       })
       .eq("id", vr.user_id);
+    if (profileUpdateError) {
+      console.error("Verified profile status update failed", { code: profileUpdateError.code });
+      return NextResponse.json({ error: "Verification request was reviewed, but profile status could not be updated." }, { status: 500 });
+    }
+
+    const { data: verificationProfile } = await admin
+      .from("profiles")
+      .select("email")
+      .eq("id", vr.user_id)
+      .maybeSingle();
 
     await createNotification({
       userId: vr.user_id,
@@ -115,6 +133,16 @@ export async function POST(request: Request) {
         decision === "approved"
           ? "Your campus identity has been verified by KAMPUSHUB administration."
           : `Your verification request was rejected.${reviewNote ? ` Note: ${reviewNote}` : ""}`,
+      eventKey: `verification:${vr.id}:${decision}`,
+      ...(verificationProfile?.email
+        ? {
+            email: {
+              to: verificationProfile.email,
+              subject: `KAMPUSHUB campus verification ${decision}`,
+              html: `<p>Your campus identity verification request was ${decision}.${reviewNote ? ` Review note: ${escapeNotificationHtml(reviewNote)}` : ""}</p>`,
+            },
+          }
+        : {}),
     });
 
     await writeAuditLog({
@@ -215,12 +243,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: requestRow } = await admin
+    const { data: requestRow, error: requestLookupError } = await admin
       .from("withdrawal_requests")
       .select("seller_id")
       .eq("id", withdrawalId)
       .single();
 
+    if (requestLookupError) {
+      console.error("Reviewed withdrawal could not be loaded for notification", {
+        code: requestLookupError.code,
+      });
+    }
     if (requestRow) {
       await createNotification({
         userId: requestRow.seller_id,
@@ -238,6 +271,7 @@ export async function POST(request: Request) {
               ? "Your withdrawal request is approved and remains reserved pending payout."
               : `Withdrawal request was rejected.${adminNote ? ` Note: ${adminNote}` : ""}`,
         link: "/dashboard/wallet",
+        eventKey: `withdrawal:${withdrawalId}:${status}`,
       });
     }
 

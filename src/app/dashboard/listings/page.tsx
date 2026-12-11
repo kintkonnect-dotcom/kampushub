@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Navbar } from "@/components/layout/navbar";
 import { NoticeBanner } from "@/components/ui/state-blocks";
 import { SellerListingsManager } from "@/app/dashboard/listings/seller-listings-manager";
 import { requireRole } from "@/lib/auth/session";
@@ -38,15 +37,8 @@ export default async function SellerListingsPage() {
     (ctx.profileEducationAvailable && getProfileCompletionStatus(ctx.profile).complete);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Navbar
-        user={{
-          id: ctx.userId,
-          fullName: ctx.profile.full_name,
-          isAdmin: ctx.roles.includes("admin"),
-        }}
-      />
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="space-y-6">
+      <main className="space-y-6">
         <div>
           <Link href="/marketplace" className="text-sm font-medium text-teal-700 hover:underline">
             Back to marketplace

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { createNotification, writeAuditLog } from "@/lib/audit";
 import { generateDeliveryPin, hashDeliveryPin } from "@/lib/delivery/pin";
-import { sendTransactionalEmail } from "@/lib/email/resend";
+import { escapeNotificationHtml } from "@/lib/notifications/service";
 import {
   postVerifiedOrderPaymentLedger,
   postVerifiedWalletTopup,
@@ -31,12 +31,16 @@ export async function verifyAndSettlePayment(params: {
 }): Promise<SettlementResult> {
   const admin = createAdminSupabaseClient();
 
-  const { data: payment } = await admin
+  const { data: payment, error: paymentLookupError } = await admin
     .from("payments")
     .select("*")
     .eq("provider_reference", params.providerReference)
     .maybeSingle();
 
+  if (paymentLookupError) {
+    console.error("Payment lookup failed during settlement", { code: paymentLookupError.code });
+    return { ok: false, error: "Could not load the payment record for verification." };
+  }
   if (!payment) {
     return { ok: false, error: "Payment record not found for reference." };
   }
@@ -134,6 +138,7 @@ export async function verifyAndSettlePayment(params: {
       title: "Wallet top-up confirmed",
       body: `₦${(Number(payment.gross_amount_kobo) / 100).toLocaleString("en-NG")} was added to your wallet.`,
       link: "/dashboard/wallet",
+      eventKey: `payment:${payment.id}:wallet_topup`,
     });
 
     return {
@@ -143,7 +148,7 @@ export async function verifyAndSettlePayment(params: {
     };
   }
 
-  await admin
+  const { error: paymentUpdateError } = await admin
     .from("payments")
     .update({
       status: "verified",
@@ -152,18 +157,25 @@ export async function verifyAndSettlePayment(params: {
       verified_at: nowIso,
     })
     .eq("id", payment.id);
+  if (paymentUpdateError) {
+    console.error("Verified payment status update failed", { code: paymentUpdateError.code });
+    return { ok: false, error: "Payment was verified by the provider but could not be recorded." };
+  }
 
   let issuedPin: string | undefined;
 
   if (payment.payment_kind === "order" && payment.order_id) {
-    const { data: order } = await admin
+    const { data: order, error: orderLookupError } = await admin
       .from("orders")
       .select("*, product:products(id, title, quantity, seller_id), buyer:profiles!orders_buyer_id_fkey(full_name, email), seller:profiles!orders_seller_id_fkey(full_name, email)")
       .eq("id", payment.order_id)
       .maybeSingle();
 
+    if (orderLookupError) {
+      throw new Error(`Could not load the verified order: ${orderLookupError.message}`);
+    }
     if (order) {
-      await admin
+      const { error: orderUpdateError } = await admin
         .from("orders")
         .update({
           payment_status: "paid",
@@ -171,6 +183,9 @@ export async function verifyAndSettlePayment(params: {
           paid_at: nowIso,
         })
         .eq("id", order.id);
+      if (orderUpdateError) {
+        throw new Error(`Payment was verified but order fulfilment could not be recorded: ${orderUpdateError.message}`);
+      }
 
       await postVerifiedOrderPaymentLedger({
         orderId: order.id,
@@ -185,20 +200,26 @@ export async function verifyAndSettlePayment(params: {
       const product = Array.isArray(order.product) ? order.product[0] : order.product;
       if (product) {
         const nextQty = Math.max(0, Number(product.quantity) - Number(order.quantity));
-        await admin
+        const { error: stockUpdateError } = await admin
           .from("products")
           .update({
             quantity: nextQty,
             ...(nextQty === 0 ? { status: "sold_out" } : {}),
           })
           .eq("id", product.id);
+        if (stockUpdateError) {
+          throw new Error(`Order was paid but product stock could not be updated: ${stockUpdateError.message}`);
+        }
       }
 
-      const { data: existingDelivery } = await admin
+      const { data: existingDelivery, error: deliveryLookupError } = await admin
         .from("deliveries")
         .select("id, pin_hash")
         .eq("order_id", order.id)
         .maybeSingle();
+      if (deliveryLookupError) {
+        throw new Error(`Could not load delivery record: ${deliveryLookupError.message}`);
+      }
 
       const deliveryId = existingDelivery?.id ?? crypto.randomUUID();
       if (!existingDelivery?.pin_hash) {
@@ -208,12 +229,15 @@ export async function verifyAndSettlePayment(params: {
         issuedPin = pin;
 
         if (existingDelivery) {
-          await admin
+          const { error: deliveryUpdateError } = await admin
             .from("deliveries")
             .update({ pin_hash: pinHash, pin_expires_at: expiresAt })
             .eq("id", deliveryId);
+          if (deliveryUpdateError) {
+            throw new Error(`Could not update delivery handover details: ${deliveryUpdateError.message}`);
+          }
         } else {
-          await admin.from("deliveries").insert({
+          const { error: deliveryInsertError } = await admin.from("deliveries").insert({
             id: deliveryId,
             order_id: order.id,
             pickup_location: "Campus Seller Handover Point",
@@ -222,6 +246,11 @@ export async function verifyAndSettlePayment(params: {
             pin_hash: pinHash,
             pin_expires_at: expiresAt,
           });
+          if (deliveryInsertError) {
+            throw new Error(`Could not create delivery handover record: ${deliveryInsertError.message}`);
+          }
+        } else {
+          throw new Error("Payment was verified but the associated order could not be found.");
         }
 
         const buyer = Array.isArray(order.buyer) ? order.buyer[0] : order.buyer;
@@ -234,6 +263,16 @@ export async function verifyAndSettlePayment(params: {
             title: `Payment confirmed for ${order.order_number}`,
             body: `Your 6-digit handover PIN is ${pin}. Share this PIN ONLY with your delivery partner or seller when you receive the item.`,
             link: `/dashboard/orders/${order.id}`,
+            eventKey: `payment:${payment.id}:buyer_receipt`,
+            ...(buyer?.email
+              ? {
+                  email: {
+                    to: buyer.email,
+                    subject: `KAMPUSHUB Order ${order.order_number} Confirmed — Your Handover PIN`,
+                    html: `<p>Hello ${escapeNotificationHtml(buyer.full_name ?? "Student")},</p><p>Your payment for order <strong>${escapeNotificationHtml(order.order_number)}</strong> has been confirmed.</p><p>Your one-time 6-digit handover PIN is: <strong>${pin}</strong></p><p>Share this PIN only when inspecting and receiving your item.</p>`,
+                  },
+                }
+              : {}),
           }),
           createNotification({
             userId: order.seller_id,
@@ -241,39 +280,34 @@ export async function verifyAndSettlePayment(params: {
             title: `New paid order ${order.order_number}`,
             body: `Buyer payment verified (${verified.provider.toUpperCase()}). Pending earnings recorded; funds release to available once handover PIN is verified.`,
             link: `/dashboard/orders/${order.id}`,
+            eventKey: `payment:${payment.id}:seller_order`,
+            ...(seller?.email
+              ? {
+                  email: {
+                    to: seller.email,
+                    subject: `KAMPUSHUB Paid Order ${order.order_number}`,
+                    html: `<p>Hello ${escapeNotificationHtml(seller.full_name ?? "Seller")},</p><p>Order <strong>${escapeNotificationHtml(order.order_number)}</strong> has been paid. Please prepare the item for campus delivery or buyer pickup.</p>`,
+                  },
+                }
+              : {}),
           }),
         ]);
-
-        if (buyer?.email) {
-          await sendTransactionalEmail({
-            to: buyer.email,
-            subject: `KAMPUSHUB Order ${order.order_number} Confirmed — Your Handover PIN`,
-            html: `<p>Hello ${buyer.full_name ?? "Student"},</p><p>Your payment for order <strong>${order.order_number}</strong> has been confirmed.</p><p>Your one-time 6-digit delivery PIN is: <strong style="font-size:20px;">${pin}</strong></p><p>Share this PIN only when inspecting and receiving your item.</p>`,
-          });
-        }
-
-        if (seller?.email) {
-          await sendTransactionalEmail({
-            to: seller.email,
-            subject: `KAMPUSHUB Paid Order ${order.order_number}`,
-            html: `<p>Hello ${seller.full_name ?? "Seller"},</p><p>Order <strong>${order.order_number}</strong> has been paid. Please prepare the item for campus delivery or buyer pickup.</p>`,
-          });
-        }
       }
     }
   } else if (payment.payment_kind === "subscription" && payment.subscription_id) {
     const { data: sub } = await admin
       .from("subscriptions")
-      .select("id, user_id, plan_id, plan:subscription_plans(name, duration_days)")
+      .select("id, user_id, plan_id, plan:subscription_plans(name, duration_days), profile:profiles(email)")
       .eq("id", payment.subscription_id)
       .maybeSingle();
 
     if (sub) {
       const plan = Array.isArray(sub.plan) ? sub.plan[0] : sub.plan;
+      const profile = Array.isArray(sub.profile) ? sub.profile[0] : sub.profile;
       const days = Number(plan?.duration_days ?? 30);
       const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
-      await admin
+      const { error: subscriptionUpdateError } = await admin
         .from("subscriptions")
         .update({
           status: "active",
@@ -282,6 +316,9 @@ export async function verifyAndSettlePayment(params: {
           payment_reference: params.providerReference,
         })
         .eq("id", sub.id);
+      if (subscriptionUpdateError) {
+        throw new Error(`Payment was verified but subscription activation failed: ${subscriptionUpdateError.message}`);
+      }
 
       await createNotification({
         userId: sub.user_id,
@@ -289,6 +326,16 @@ export async function verifyAndSettlePayment(params: {
         title: `${plan?.name ?? "Pro"} subscription activated`,
         body: `Your subscription is active until ${new Date(expiresAt).toLocaleDateString("en-NG")}.`,
         link: "/dashboard/subscriptions",
+        eventKey: `subscription:${sub.id}:activated`,
+        ...(profile?.email
+          ? {
+              email: {
+                to: profile.email,
+                subject: `Your KAMPUSHUB ${plan?.name ?? "Pro"} subscription is active`,
+                html: `<p>Your ${escapeNotificationHtml(plan?.name ?? "Pro")} subscription is active until ${new Date(expiresAt).toLocaleDateString("en-NG")}.</p>`,
+              },
+            }
+          : {}),
       });
     }
   }
