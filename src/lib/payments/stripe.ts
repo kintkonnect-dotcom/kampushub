@@ -124,25 +124,56 @@ export class StripeTestPaymentProvider implements PaymentProvider {
       event.type === "checkout.session.async_payment_succeeded"
     ) {
       const session = event.data.object as Stripe.Checkout.Session;
-      const verified = await this.verifyPayment(session.id);
+      const metadata = session.metadata ?? {};
       return {
         provider: "stripe",
         eventId: event.id,
         eventType: event.type,
+        outcome: null,
         providerReference: session.id,
         paymentKind:
-          verified.metadata.payment_kind === "subscription"
+          metadata.payment_kind === "subscription"
             ? "subscription"
-            : verified.metadata.payment_kind === "wallet_topup"
+            : metadata.payment_kind === "wallet_topup"
               ? "wallet_topup"
-            : verified.metadata.payment_kind === "order"
+              : metadata.payment_kind === "order"
               ? "order"
               : null,
-        referenceId: verified.metadata.reference_id ?? null,
-        amountKobo: verified.amountKobo,
-        gatewayFeeKobo: verified.gatewayFeeKobo,
-        isTestMode: verified.isTestMode,
-        paid: verified.paid,
+        referenceId: metadata.reference_id ?? null,
+        amountKobo: session.amount_total,
+        gatewayFeeKobo: null,
+        isTestMode: !event.livemode,
+        paid: session.payment_status === "paid",
+        rawPayload: event as unknown as Record<string, unknown>,
+      };
+    }
+
+    if (
+      event.type === "checkout.session.async_payment_failed" ||
+      event.type === "checkout.session.expired"
+    ) {
+      const session = event.data.object as Stripe.Checkout.Session;
+      const metadata = session.metadata ?? {};
+      return {
+        provider: "stripe",
+        eventId: event.id,
+        eventType: event.type,
+        outcome:
+          event.type === "checkout.session.expired" ? "abandoned" : "failed",
+        providerReference: session.id,
+        paymentKind:
+          metadata.payment_kind === "subscription"
+            ? "subscription"
+            : metadata.payment_kind === "wallet_topup"
+              ? "wallet_topup"
+              : metadata.payment_kind === "order"
+                ? "order"
+                : null,
+        referenceId: metadata.reference_id ?? null,
+        amountKobo: session.amount_total,
+        gatewayFeeKobo: null,
+        isTestMode: !event.livemode,
+        paid: false,
         rawPayload: event as unknown as Record<string, unknown>,
       };
     }
@@ -151,6 +182,7 @@ export class StripeTestPaymentProvider implements PaymentProvider {
       provider: "stripe",
       eventId: event.id,
       eventType: event.type,
+      outcome: null,
       providerReference: null,
       paymentKind: null,
       referenceId: null,

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, MapPin, ShieldCheck, ShoppingBag } from "lucide-react";
 import { Navbar } from "@/components/layout/navbar";
 import { ProductActions } from "@/app/marketplace/[id]/product-actions";
+import { getAvailablePaymentProviders } from "@/lib/payments";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getOptionalAuthContext } from "@/lib/auth/session";
@@ -174,6 +175,7 @@ export default async function ProductDetailPage({
               title={product.title}
               priceKobo={product.price_kobo}
               maxQuantity={Math.max(1, product.quantity)}
+              paymentProviders={getAvailablePaymentProviders()}
               isOwner={auth?.userId === product.seller_id}
               isAuthenticated={Boolean(auth)}
               paymentReturn={{

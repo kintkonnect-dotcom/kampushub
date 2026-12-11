@@ -170,11 +170,17 @@ export async function POST(request: Request) {
         .from("deliveries")
         .update({ pin_attempts: Number(delivery.pin_attempts) + 1 })
         .eq("id", delivery.id);
+      if (deliveryUpdateError) {
+        console.error("Delivery PIN attempt could not be recorded", {
+          code: deliveryUpdateError.code,
+        });
+        return NextResponse.json({ error: "Could not verify delivery PIN. Please try again." }, { status: 500 });
+      }
       return NextResponse.json({ error: "Incorrect 6-digit delivery PIN." }, { status: 400 });
     }
 
     const nowIso = new Date().toISOString();
-    await admin
+    const { error: deliveryCompletionError } = await admin
       .from("deliveries")
       .update({
         status: "delivered",
@@ -183,8 +189,8 @@ export async function POST(request: Request) {
         earnings_released: true,
       })
       .eq("id", delivery.id);
-    if (deliveryUpdateError) {
-      console.error("Delivery completion update failed", { code: deliveryUpdateError.code });
+    if (deliveryCompletionError) {
+      console.error("Delivery completion update failed", { code: deliveryCompletionError.code });
       return NextResponse.json({ error: "Could not complete delivery." }, { status: 500 });
     }
 

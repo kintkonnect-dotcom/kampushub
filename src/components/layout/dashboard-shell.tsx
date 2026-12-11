@@ -24,6 +24,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { UserRole, VerificationStatus } from "@/lib/types";
 import { cn, ROLE_LABELS } from "@/lib/utils";
 import { NotificationCenter } from "@/components/notifications/notification-center";
+import { ThemeSwitcher } from "@/components/theme/theme-switcher";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -248,6 +249,7 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
       <main className="flex-1 md:pl-64">
         <div className="flex h-14 items-center justify-end border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
           <NotificationCenter userId={user.id} />
+          <ThemeSwitcher />
         </div>
         <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
           {children}

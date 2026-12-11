@@ -1,6 +1,10 @@
 import { PaystackPaymentProvider } from "@/lib/payments/paystack";
 import { StripeTestPaymentProvider } from "@/lib/payments/stripe";
-import type { PaymentProvider, SupportedPaymentProvider } from "@/lib/payments/types";
+import type {
+  PaymentProvider,
+  PaymentProviderOption,
+  SupportedPaymentProvider,
+} from "@/lib/payments/types";
 
 export function isPaymentProviderConfigured(provider: SupportedPaymentProvider): boolean {
   if (provider === "paystack") {
@@ -9,12 +13,7 @@ export function isPaymentProviderConfigured(provider: SupportedPaymentProvider):
   return Boolean(process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_"));
 }
 
-export function getAvailablePaymentProviders(): Array<{
-  id: SupportedPaymentProvider;
-  label: string;
-  configured: boolean;
-  isDefault: boolean;
-}> {
+export function getAvailablePaymentProviders(): PaymentProviderOption[] {
   const defaultProvider =
     (process.env.PAYMENT_PROVIDER as SupportedPaymentProvider | undefined) || "paystack";
 

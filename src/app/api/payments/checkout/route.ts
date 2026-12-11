@@ -84,7 +84,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Could not determine the seller commission rate." }, { status: 503 });
     }
 
-    let commissionRatePlan = activeSubscription?.plan;
+    let commissionBps: number | null = null;
+    if (activeSubscription) {
+      const activePlan = Array.isArray(activeSubscription.plan)
+        ? activeSubscription.plan[0]
+        : activeSubscription.plan;
+      commissionBps = activePlan?.commission_bps ?? null;
+    }
     if (!activeSubscription) {
       const { data: freePlan, error: freePlanError } = await admin
         .from("subscription_plans")
@@ -98,13 +104,14 @@ export async function POST(request: Request) {
         });
         return NextResponse.json({ error: "Could not determine the seller commission rate." }, { status: 503 });
       }
-      commissionRatePlan = freePlan;
+      commissionBps = freePlan.commission_bps;
     }
-    const commissionPlan = Array.isArray(commissionRatePlan)
-      ? commissionRatePlan[0]
-      : commissionRatePlan;
-    const commissionBps = Number(commissionPlan?.commission_bps);
-    if (!Number.isInteger(commissionBps) || commissionBps < 0 || commissionBps > 2500) {
+    if (
+      commissionBps === null ||
+      !Number.isInteger(commissionBps) ||
+      commissionBps < 0 ||
+      commissionBps > 2500
+    ) {
       console.error("Seller commission rate is invalid", { sellerId: order.seller_id });
       return NextResponse.json({ error: "The seller commission rate is not configured correctly." }, { status: 503 });
     }

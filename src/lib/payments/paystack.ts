@@ -173,25 +173,37 @@ export class PaystackPaymentProvider implements PaymentProvider {
     const eventId = payload.data?.id ? `${eventType}:${payload.data.id}` : `${eventType}:${ref ?? crypto.randomUUID()}`;
 
     if (eventType === "charge.success" && ref) {
-      const verified = await this.verifyPayment(ref);
+      const data = payload.data;
+      const metadata: Record<string, string> = {};
+      if (data?.metadata && typeof data.metadata === "object") {
+        for (const [key, value] of Object.entries(data.metadata)) {
+          if (typeof value === "string") {
+            metadata[key] = value;
+          } else if (typeof value === "number" || typeof value === "boolean") {
+            metadata[key] = String(value);
+          }
+        }
+      }
+
       return {
         provider: "paystack",
         eventId,
         eventType,
-        providerReference: verified.providerReference,
+        outcome: null,
+        providerReference: ref,
         paymentKind:
-          verified.metadata.payment_kind === "subscription"
+          metadata.payment_kind === "subscription"
             ? "subscription"
-            : verified.metadata.payment_kind === "wallet_topup"
+            : metadata.payment_kind === "wallet_topup"
               ? "wallet_topup"
-            : verified.metadata.payment_kind === "order"
+              : metadata.payment_kind === "order"
               ? "order"
               : null,
-        referenceId: verified.metadata.reference_id ?? null,
-        amountKobo: verified.amountKobo,
-        gatewayFeeKobo: verified.gatewayFeeKobo,
-        isTestMode: verified.isTestMode,
-        paid: verified.paid,
+        referenceId: metadata.reference_id ?? null,
+        amountKobo: Number(data?.amount ?? 0),
+        gatewayFeeKobo: typeof data?.fees === "number" ? data.fees : null,
+        isTestMode: data?.domain ? data.domain !== "live" : !secret.startsWith("sk_live_"),
+        paid: true,
         rawPayload: payload as unknown as Record<string, unknown>,
       };
     }
@@ -200,6 +212,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
       provider: "paystack",
       eventId,
       eventType,
+      outcome: eventType === "charge.failed" ? "failed" : null,
       providerReference: ref,
       paymentKind: null,
       referenceId: null,

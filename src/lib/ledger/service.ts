@@ -142,9 +142,28 @@ export async function postVerifiedOrderPaymentLedger(params: {
   grossAmountKobo: number;
   commissionKobo: number;
   sellerNetKobo: number;
+  deliveryFeeKobo: number;
   currency?: string;
   actorId?: string | null;
 }): Promise<void> {
+  const amounts = [
+    params.grossAmountKobo,
+    params.commissionKobo,
+    params.sellerNetKobo,
+    params.deliveryFeeKobo,
+  ];
+  if (
+    !amounts.every(Number.isSafeInteger) ||
+    params.grossAmountKobo <= 0 ||
+    params.commissionKobo < 0 ||
+    params.sellerNetKobo < 0 ||
+    params.deliveryFeeKobo < 0 ||
+    params.commissionKobo + params.sellerNetKobo + params.deliveryFeeKobo !==
+      params.grossAmountKobo
+  ) {
+    throw new Error("Order payment allocations must be non-negative kobo amounts summing to gross.");
+  }
+
   const admin = createAdminSupabaseClient();
   const currency = params.currency ?? "NGN";
   const groupId = crypto.randomUUID();
@@ -183,6 +202,21 @@ export async function postVerifiedOrderPaymentLedger(params: {
       reference_id: params.orderId,
       description: `Order ${params.orderId} platform commission credited to revenue`,
       idempotency_key: `order_pay_comm:${params.orderId}`,
+      created_by: params.actorId ?? null,
+    });
+  }
+
+  if (params.deliveryFeeKobo > 0) {
+    entries.push({
+      transaction_group_id: groupId,
+      debit_account_id: clearingAcct,
+      credit_account_id: revenueAcct,
+      amount_kobo: params.deliveryFeeKobo,
+      currency,
+      reference_type: "order_delivery_fee_revenue",
+      reference_id: params.orderId,
+      description: `Order ${params.orderId} campus delivery fee credited to platform revenue`,
+      idempotency_key: `order_delivery_fee:${params.orderId}`,
       created_by: params.actorId ?? null,
     });
   }

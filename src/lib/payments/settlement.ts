@@ -19,6 +19,101 @@ export interface SettlementResult {
   error?: string;
 }
 
+export async function recordUnsuccessfulPaymentOutcome(params: {
+  provider: SupportedPaymentProvider;
+  providerReference: string;
+  outcome: "failed" | "abandoned";
+}): Promise<SettlementResult> {
+  const admin = createAdminSupabaseClient();
+  const { data: payment, error: paymentLookupError } = await admin
+    .from("payments")
+    .select("id, status, payment_kind, order_id, subscription_id")
+    .eq("provider", params.provider)
+    .eq("provider_reference", params.providerReference)
+    .maybeSingle();
+
+  if (paymentLookupError) {
+    console.error("Payment lookup failed while recording provider outcome", {
+      code: paymentLookupError.code,
+    });
+    return { ok: false, error: "Could not load the payment record for its provider outcome." };
+  }
+  if (!payment) {
+    return { ok: false, error: "Payment record not found for provider outcome." };
+  }
+  if (payment.status !== "pending" && payment.status !== params.outcome) {
+    return { ok: true, alreadyVerified: payment.status === "verified" };
+  }
+
+  if (payment.status === "pending") {
+    const { data: updatedPayment, error: paymentUpdateError } = await admin
+      .from("payments")
+      .update({ status: params.outcome })
+      .eq("id", payment.id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (paymentUpdateError) {
+      console.error("Unsuccessful payment outcome update failed", {
+        code: paymentUpdateError.code,
+      });
+      return { ok: false, error: "Provider outcome could not be recorded." };
+    }
+    if (!updatedPayment) {
+      return { ok: true };
+    }
+  }
+
+  if (payment.payment_kind === "order" && payment.order_id) {
+    const { data: pendingPayments, error: pendingPaymentsError } = await admin
+      .from("payments")
+      .select("id")
+      .eq("order_id", payment.order_id)
+      .eq("status", "pending")
+      .limit(1);
+
+    if (pendingPaymentsError) {
+      console.error("Could not check other pending order payments", {
+        code: pendingPaymentsError.code,
+      });
+      return { ok: false, error: "Could not check other pending order payments." };
+    }
+
+    if (!pendingPayments?.length) {
+      const { error: orderUpdateError } = await admin
+        .from("orders")
+        .update({ payment_status: params.outcome })
+        .eq("id", payment.order_id)
+        .eq("payment_status", "pending");
+      if (orderUpdateError) {
+        console.error("Could not update order payment outcome", {
+          code: orderUpdateError.code,
+        });
+        return { ok: false, error: "Could not update order payment outcome." };
+      }
+    }
+  } else if (payment.payment_kind === "subscription" && payment.subscription_id) {
+    const { error: subscriptionUpdateError } = await admin
+      .from("subscriptions")
+      .update({ status: "cancelled", cancelled_at: new Date().toISOString() })
+      .eq("id", payment.subscription_id)
+      .eq("status", "pending_payment");
+    if (subscriptionUpdateError) {
+      console.error("Could not close the unpaid subscription", {
+        code: subscriptionUpdateError.code,
+      });
+      return { ok: false, error: "Could not close the unpaid subscription." };
+    }
+  }
+
+  return {
+    ok: true,
+    paymentKind: payment.payment_kind,
+    referenceId: payment.order_id ?? payment.subscription_id,
+  };
+}
+
 /**
  * Verifies a provider payment reference server-side against Paystack or Stripe,
  * updates order/subscription state, posts balanced ledger entries, and issues a 6-digit delivery PIN.
@@ -48,7 +143,8 @@ export async function verifyAndSettlePayment(params: {
     return { ok: false, error: "Payment provider does not match the recorded transaction." };
   }
 
-  if (payment.status === "verified") {
+  const wasAlreadyVerified = payment.status === "verified";
+  if (wasAlreadyVerified && payment.payment_kind === "wallet_topup") {
     return {
       ok: true,
       alreadyVerified: true,
@@ -59,7 +155,10 @@ export async function verifyAndSettlePayment(params: {
         (payment.payment_kind === "wallet_topup" ? payment.id : null),
     };
   }
-  if (payment.status !== "pending") {
+  if (
+    !wasAlreadyVerified &&
+    !["pending", "failed", "abandoned"].includes(payment.status)
+  ) {
     return { ok: false, error: "Payment is not in a state eligible for settlement." };
   }
 
@@ -148,21 +247,35 @@ export async function verifyAndSettlePayment(params: {
     };
   }
 
-  const { error: paymentUpdateError } = await admin
-    .from("payments")
-    .update({
-      status: "verified",
-      gateway_fee_kobo: verified.gatewayFeeKobo,
-      is_test_mode: verified.isTestMode,
-      verified_at: nowIso,
-    })
-    .eq("id", payment.id);
-  if (paymentUpdateError) {
-    console.error("Verified payment status update failed", { code: paymentUpdateError.code });
-    return { ok: false, error: "Payment was verified by the provider but could not be recorded." };
+  if (!wasAlreadyVerified) {
+    const { data: updatedPayment, error: paymentUpdateError } = await admin
+      .from("payments")
+      .update({
+        status: "verified",
+        gateway_fee_kobo: verified.gatewayFeeKobo,
+        is_test_mode: verified.isTestMode,
+        verified_at: nowIso,
+      })
+      .eq("id", payment.id)
+      .in("status", ["pending", "failed", "abandoned"])
+      .select("id")
+      .maybeSingle();
+    if (paymentUpdateError || !updatedPayment) {
+      console.error("Verified payment status update failed", {
+        code: paymentUpdateError?.code,
+      });
+      return { ok: false, error: "Payment was verified by the provider but could not be recorded." };
+    }
   }
 
   let issuedPin: string | undefined;
+
+  if (payment.payment_kind === "order" && !payment.order_id) {
+    return { ok: false, error: "Order payment is missing its order reference." };
+  }
+  if (payment.payment_kind === "subscription" && !payment.subscription_id) {
+    return { ok: false, error: "Subscription payment is missing its subscription reference." };
+  }
 
   if (payment.payment_kind === "order" && payment.order_id) {
     const { data: order, error: orderLookupError } = await admin
@@ -175,16 +288,29 @@ export async function verifyAndSettlePayment(params: {
       throw new Error(`Could not load the verified order: ${orderLookupError.message}`);
     }
     if (order) {
-      const { error: orderUpdateError } = await admin
-        .from("orders")
-        .update({
-          payment_status: "paid",
-          status: "paid",
-          paid_at: nowIso,
-        })
-        .eq("id", order.id);
-      if (orderUpdateError) {
-        throw new Error(`Payment was verified but order fulfilment could not be recorded: ${orderUpdateError.message}`);
+      const deliveryFeeKobo = Number(order.delivery_fee_kobo);
+      if (
+        Number(order.total_amount_kobo) !== Number(payment.gross_amount_kobo) ||
+        Number(order.agreed_amount_kobo) + deliveryFeeKobo !== Number(order.total_amount_kobo) ||
+        Number(payment.commission_kobo) + Number(payment.seller_net_kobo) !==
+          Number(order.agreed_amount_kobo)
+      ) {
+        throw new Error("Order payment and ledger allocations do not match the recorded order total.");
+      }
+
+      const firstFulfillment = order.payment_status !== "paid";
+      if (firstFulfillment) {
+        const { error: orderUpdateError } = await admin
+          .from("orders")
+          .update({
+            payment_status: "paid",
+            status: "paid",
+            paid_at: nowIso,
+          })
+          .eq("id", order.id);
+        if (orderUpdateError) {
+          throw new Error(`Payment was verified but order fulfilment could not be recorded: ${orderUpdateError.message}`);
+        }
       }
 
       await postVerifiedOrderPaymentLedger({
@@ -193,23 +319,19 @@ export async function verifyAndSettlePayment(params: {
         grossAmountKobo: Number(payment.gross_amount_kobo),
         commissionKobo: Number(payment.commission_kobo),
         sellerNetKobo: Number(payment.seller_net_kobo),
+        deliveryFeeKobo,
         currency: payment.currency ?? "NGN",
         actorId: params.actorId ?? payment.user_id,
       });
 
-      const product = Array.isArray(order.product) ? order.product[0] : order.product;
-      if (product) {
-        const nextQty = Math.max(0, Number(product.quantity) - Number(order.quantity));
-        const { error: stockUpdateError } = await admin
-          .from("products")
-          .update({
-            quantity: nextQty,
-            ...(nextQty === 0 ? { status: "sold_out" } : {}),
-          })
-          .eq("id", product.id);
-        if (stockUpdateError) {
-          throw new Error(`Order was paid but product stock could not be updated: ${stockUpdateError.message}`);
-        }
+      const { error: stockUpdateError } = await admin.rpc(
+        "deduct_paid_order_inventory",
+        { p_order_id: order.id }
+      );
+      if (stockUpdateError) {
+        throw new Error(
+          `Order payment was verified but inventory could not be updated: ${stockUpdateError.message}`
+        );
       }
 
       const { data: existingDelivery, error: deliveryLookupError } = await admin
@@ -249,8 +371,6 @@ export async function verifyAndSettlePayment(params: {
           if (deliveryInsertError) {
             throw new Error(`Could not create delivery handover record: ${deliveryInsertError.message}`);
           }
-        } else {
-          throw new Error("Payment was verified but the associated order could not be found.");
         }
 
         const buyer = Array.isArray(order.buyer) ? order.buyer[0] : order.buyer;
@@ -293,17 +413,28 @@ export async function verifyAndSettlePayment(params: {
           }),
         ]);
       }
+    } else {
+      throw new Error("Payment was verified but the associated order could not be found.");
     }
   } else if (payment.payment_kind === "subscription" && payment.subscription_id) {
-    const { data: sub } = await admin
+    const { data: sub, error: subscriptionLookupError } = await admin
       .from("subscriptions")
-      .select("id, user_id, plan_id, plan:subscription_plans(name, duration_days), profile:profiles(email)")
+      .select("id, user_id, plan_id, status, plan:subscription_plans(name, duration_days), profile:profiles(email)")
       .eq("id", payment.subscription_id)
       .maybeSingle();
 
-    if (sub) {
-      const plan = Array.isArray(sub.plan) ? sub.plan[0] : sub.plan;
-      const profile = Array.isArray(sub.profile) ? sub.profile[0] : sub.profile;
+    if (subscriptionLookupError) {
+      throw new Error(`Could not load subscription for verified payment: ${subscriptionLookupError.message}`);
+    }
+    if (!sub) {
+      throw new Error("Payment was verified but the associated subscription could not be found.");
+    }
+    if (sub.status !== "active") {
+    const plan = Array.isArray(sub.plan) ? sub.plan[0] : sub.plan;
+    const profile = Array.isArray(sub.profile) ? sub.profile[0] : sub.profile;
+      if (!plan) {
+        throw new Error("Payment was verified but the subscription plan could not be found.");
+      }
       const days = Number(plan?.duration_days ?? 30);
       const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
@@ -355,6 +486,7 @@ export async function verifyAndSettlePayment(params: {
 
   return {
     ok: true,
+    ...(wasAlreadyVerified ? { alreadyVerified: true } : {}),
     paymentKind: payment.payment_kind,
     referenceId: payment.order_id ?? payment.subscription_id,
     deliveryPin: issuedPin,

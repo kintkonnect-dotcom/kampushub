@@ -188,7 +188,7 @@ export default async function HomePage() {
               {
                 icon: ShieldCheck,
                 title: "2. Test-Mode Checkout",
-                text: "Orders use server-verified Stripe test checkout with integer kobo accounting.",
+                text: "Choose Paystack or Stripe standard test checkout; payments are server-verified and Stripe does not pay out sellers.",
               },
               {
                 icon: Truck,

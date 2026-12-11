@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { NotificationCenter } from "@/components/notifications/notification-center";
+import { ThemeSwitcher } from "@/components/theme/theme-switcher";
 
 interface NavbarProps {
   user: {
@@ -150,6 +151,7 @@ export function Navbar({ user }: NavbarProps) {
         </div>
 
         <div className="hidden md:flex items-center gap-2.5">
+          <ThemeSwitcher />
           {user ? (
             <>
               <Link
@@ -203,6 +205,9 @@ export function Navbar({ user }: NavbarProps) {
 
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2">
+          <div className="flex justify-end">
+            <ThemeSwitcher />
+          </div>
           {PUBLIC_LINKS.map((item) => {
             const Icon = item.icon;
             return (

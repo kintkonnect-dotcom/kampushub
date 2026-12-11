@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { createNotification, writeAuditLog } from "@/lib/audit";
 import {
   escapeNotificationHtml,
-  notifyAdministrators,
 } from "@/lib/notifications/service";
 import { requireApiAdmin } from "@/lib/auth/api";
 import {

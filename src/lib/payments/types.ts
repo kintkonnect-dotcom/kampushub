@@ -1,5 +1,12 @@
 export type SupportedPaymentProvider = "stripe" | "paystack";
 
+export interface PaymentProviderOption {
+  id: SupportedPaymentProvider;
+  label: string;
+  configured: boolean;
+  isDefault: boolean;
+}
+
 export interface CheckoutSessionInput {
   paymentId: string;
   paymentKind: "order" | "subscription" | "wallet_topup";
@@ -38,6 +45,7 @@ export interface ParsedWebhookEvent {
   provider: SupportedPaymentProvider;
   eventId: string;
   eventType: string;
+  outcome: "failed" | "abandoned" | null;
   providerReference: string | null;
   paymentKind: "order" | "subscription" | "wallet_topup" | null;
   referenceId: string | null;

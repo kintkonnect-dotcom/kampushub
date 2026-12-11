@@ -6,6 +6,7 @@ import { Flag, Loader2, MessageSquare, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import type { PaymentProviderOption, SupportedPaymentProvider } from "@/lib/payments/types";
 import { formatNaira } from "@/lib/utils";
 
 export function ProductActions({
@@ -14,6 +15,7 @@ export function ProductActions({
   title,
   priceKobo,
   maxQuantity,
+  paymentProviders,
   isOwner,
   isAuthenticated,
   paymentReturn,
@@ -23,6 +25,7 @@ export function ProductActions({
   title: string;
   priceKobo: number;
   maxQuantity: number;
+  paymentProviders: PaymentProviderOption[];
   isOwner: boolean;
   isAuthenticated: boolean;
   paymentReturn: {
@@ -38,6 +41,12 @@ export function ProductActions({
     "campus_delivery"
   );
   const [deliveryAddress, setDeliveryAddress] = React.useState("");
+  const [paymentProvider, setPaymentProvider] = React.useState<SupportedPaymentProvider>(
+    () =>
+      paymentProviders.find((provider) => provider.isDefault && provider.configured)?.id ??
+      paymentProviders.find((provider) => provider.configured)?.id ??
+      "paystack"
+  );
   const [buyerNote, setBuyerNote] = React.useState("");
   const [offerMessage, setOfferMessage] = React.useState(
     `Hi! I'm interested in "${title}". Is the price negotiable?`
@@ -51,6 +60,9 @@ export function ProductActions({
     paymentReturn.cancelled ? paymentReturn.orderId : null
   );
   const verificationAttempted = React.useRef<string | null>(null);
+  const paymentProviderReady = paymentProviders.some(
+    (provider) => provider.id === paymentProvider && provider.configured
+  );
 
   React.useEffect(() => {
     if (!paymentReturn.provider || !paymentReturn.reference) return;
@@ -108,7 +120,7 @@ export function ProductActions({
         body: JSON.stringify({
           paymentKind: "order",
           referenceId: orderId,
-          provider: "paystack",
+          provider: paymentProvider,
         }),
       });
       const result: unknown = await response.json().catch(() => null);
@@ -125,7 +137,7 @@ export function ProductActions({
           "error" in result &&
           typeof result.error === "string"
             ? result.error
-            : "Could not start Paystack test checkout.";
+            : `Could not start ${paymentProvider === "stripe" ? "Stripe" : "Paystack"} test checkout.`;
         setFeedback({
           type: "err",
           text: `Order created but remains unpaid. ${message}`,
@@ -343,6 +355,38 @@ export function ProductActions({
               </div>
             </div>
 
+            <div className="space-y-1">
+              <Label htmlFor="payment-provider">Test payment provider</Label>
+              <Select
+                id="payment-provider"
+                value={paymentProvider}
+                onChange={(event) =>
+                  setPaymentProvider(event.target.value as SupportedPaymentProvider)
+                }
+              >
+                {paymentProviders.map((provider) => (
+                  <option
+                    key={provider.id}
+                    value={provider.id}
+                    disabled={!provider.configured}
+                  >
+                    {provider.id === "stripe"
+                      ? "Stripe standard Checkout (test mode)"
+                      : "Paystack (NGN test mode)"}
+                    {!provider.configured ? " — not configured" : ""}
+                  </option>
+                ))}
+              </Select>
+              <p className="text-xs text-slate-500">
+                Test checkout only. Stripe standard Checkout does not split or pay out seller funds.
+              </p>
+              {!paymentProviderReady && (
+                <p role="status" className="text-xs text-amber-800">
+                  Configure this provider’s test secret key before starting checkout.
+                </p>
+              )}
+            </div>
+
             {deliveryMethod === "campus_delivery" && (
               <div className="space-y-1">
                 <Label htmlFor="address">Campus Delivery Location</Label>
@@ -377,27 +421,32 @@ export function ProductActions({
               </span>
             </div>
 
-            <Button type="submit" className="w-full" variant="accent" disabled={loading !== null}>
+            <Button
+              type="submit"
+              className="w-full"
+              variant="accent"
+              disabled={loading !== null || !paymentProviderReady}
+            >
               {loading === "order" || loading === "checkout" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <ShoppingBag className="h-4 w-4" />
               )}
               {loading === "checkout"
-                ? "Starting Paystack test checkout…"
+                ? `Starting ${paymentProvider === "stripe" ? "Stripe" : "Paystack"} test checkout…`
                 : loading === "order"
                   ? "Creating order…"
-                  : "Create Order & Pay with Paystack Test Checkout"}
+                  : `Create Order & Pay with ${paymentProvider === "stripe" ? "Stripe" : "Paystack"} Test Checkout`}
             </Button>
             {pendingOrderId && (
               <Button
                 type="button"
                 variant="outline"
                 className="w-full"
-                disabled={loading !== null}
+                disabled={loading !== null || !paymentProviderReady}
                 onClick={() => void startOrderCheckout(pendingOrderId)}
               >
-                Retry Paystack test checkout for unpaid order
+                Retry {paymentProvider === "stripe" ? "Stripe" : "Paystack"} test checkout for unpaid order
               </Button>
             )}
           </form>

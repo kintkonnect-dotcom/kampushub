@@ -94,7 +94,9 @@ export function NotificationCenter({
   }, [fullPage]);
 
   React.useEffect(() => {
-    void loadNotifications();
+    queueMicrotask(() => {
+      void loadNotifications();
+    });
     const supabase = createClient();
     const channel = supabase
       .channel(`notifications:${userId}`)

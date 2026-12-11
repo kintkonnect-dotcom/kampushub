@@ -1,5 +1,6 @@
 import { SubscriptionPlans } from "@/app/dashboard/subscriptions/subscription-plans";
 import { requireAuth } from "@/lib/auth/session";
+import { getAvailablePaymentProviders } from "@/lib/payments";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +81,7 @@ export default async function SubscriptionsPage({
       <SubscriptionPlans
         plans={plans}
         subscriptions={subscriptions}
+        paymentProviders={getAvailablePaymentProviders()}
         loadError={Boolean(plansError || subscriptionsError)}
         paymentReturn={{
           provider,
