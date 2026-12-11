@@ -125,7 +125,7 @@ export async function requireRole(allowedRoles: UserRole[]): Promise<AuthContext
 }
 
 export async function requireAdmin(): Promise<AuthContext> {
-  const ctx = await requireAuth();
+  const ctx = await requireAuth({ allowUnboarded: true });
   if (!ctx.roles.includes("admin")) {
     redirect("/marketplace?error=admin_required");
   }
