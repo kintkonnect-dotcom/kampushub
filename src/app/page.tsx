@@ -35,6 +35,7 @@ export default async function HomePage() {
     university?: { short_name: string } | null;
     product_images?: Array<{ url: string }>;
   }> = [];
+  let featuredProductsError = false;
   let featuredServices: Array<{
     id: string;
     title: string;
@@ -53,7 +54,7 @@ export default async function HomePage() {
 
   if (configured) {
     const supabase = await createServerSupabaseClient();
-    const [{ data: prod }, { data: svc }, { data: prop }] = await Promise.all([
+    const [{ data: prod, error: prodError }, { data: svc }, { data: prop }] = await Promise.all([
       supabase
         .from("products")
         .select("id, title, price_kobo, condition, university:universities(short_name), product_images(url)")
@@ -76,6 +77,11 @@ export default async function HomePage() {
         .order("created_at", { ascending: false })
         .limit(3),
     ]);
+
+    if (prodError) {
+      featuredProductsError = true;
+      console.error("Featured product query failed", { code: prodError.code });
+    }
 
     featuredProducts = (prod ?? []).map((p) => ({
       ...p,
@@ -224,7 +230,13 @@ export default async function HomePage() {
               </Link>
             </div>
 
-            {featuredProducts.length === 0 ? (
+            {featuredProductsError ? (
+              <NoticeBanner
+                tone="danger"
+                title="Featured products are temporarily unavailable"
+                message="We couldn’t load active marketplace listings. Please try the marketplace again later."
+              />
+            ) : featuredProducts.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center text-sm text-slate-500">
                   No active products found yet. Sign in as a seller to publish the first campus listing or run the database seed script.

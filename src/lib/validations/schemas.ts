@@ -3,10 +3,6 @@ import { z } from "zod";
 export const selfAssignableRoleSchema = z.enum([
   "buyer",
   "seller",
-  "service_provider",
-  "accommodation_agent",
-  "delivery_partner",
-  "university_staff",
 ]);
 
 export const registerSchema = z.object({
@@ -70,8 +66,8 @@ export const productSchema = z.object({
   universityId: z.string().uuid("Select a campus").optional().nullable(),
   condition: z.enum(["new", "like_new", "used", "refurbished"]),
   priceNaira: z.coerce.number().int("Use whole Naira amounts").min(100, "Minimum price is ₦100").max(50000000),
-  quantity: z.coerce.number().int().min(0).max(10000),
-  status: z.enum(["draft", "active", "paused", "sold_out"]).default("active"),
+  quantity: z.coerce.number().int().min(1).max(10000),
+  status: z.enum(["draft", "pending", "active", "paused", "sold_out", "suspended", "rejected"]).default("active"),
   imageUrls: z.array(z.string().url()).max(5).default([]),
 });
 

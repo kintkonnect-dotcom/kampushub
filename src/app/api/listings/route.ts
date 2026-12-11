@@ -37,6 +37,7 @@ export async function POST(request: Request) {
       );
     }
 
+    const listingStatus = ctx.roles.includes("admin") ? parsed.data.status : "pending";
     const { data: prod, error } = await admin
       .from("products")
       .insert({
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
         condition: parsed.data.condition,
         price_kobo: parsed.data.priceNaira * 100,
         quantity: parsed.data.quantity,
-        status: parsed.data.status,
+        status: listingStatus,
       })
       .select("id")
       .single();
@@ -63,14 +64,19 @@ export async function POST(request: Request) {
       );
     }
 
+    let imagesSaved = true;
     if (parsed.data.imageUrls.length > 0) {
-      await admin.from("product_images").insert(
+      const { error: imageError } = await admin.from("product_images").insert(
         parsed.data.imageUrls.map((url, idx) => ({
           product_id: prod.id,
           url,
           sort_order: idx,
         }))
       );
+      if (imageError) {
+        imagesSaved = false;
+        console.error("Product image records could not be saved", { code: imageError.code });
+      }
     }
 
     await writeAuditLog({
@@ -80,7 +86,7 @@ export async function POST(request: Request) {
       entityId: prod.id,
     });
 
-    return NextResponse.json({ id: prod.id });
+    return NextResponse.json({ id: prod.id, status: listingStatus, imagesSaved }, { status: 201 });
   }
 
   if (kind === "service") {
@@ -205,17 +211,42 @@ export async function PATCH(request: Request) {
   }
 
   if (body.kind === "product" && body.id && body.status) {
-    if (!["active", "paused", "draft", "sold_out"].includes(body.status)) {
+    if (
+      !["active", "paused", "draft", "pending", "sold_out", "suspended", "rejected"].includes(
+        body.status
+      )
+    ) {
       return NextResponse.json({ error: "Invalid product status." }, { status: 400 });
     }
-    const { data: existing } = await admin
+    const { data: existing, error: existingError } = await admin
       .from("products")
-      .select("seller_id")
+      .select("seller_id, status")
       .eq("id", body.id)
       .maybeSingle();
 
+    if (existingError) {
+      console.error("Product listing lookup failed", { code: existingError.code });
+      return NextResponse.json(
+        { error: "Could not load the product listing. Please try again." },
+        { status: 500 }
+      );
+    }
+
     if (!existing || (existing.seller_id !== ctx.userId && !ctx.roles.includes("admin"))) {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+    }
+    if (
+      !ctx.roles.includes("admin") &&
+      !(
+        (existing.status === "active" && body.status === "paused") ||
+        (existing.status === "paused" && body.status === "active") ||
+        (existing.status === "draft" && body.status === "pending")
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Only an administrator can change a listing’s approval status." },
+        { status: 403 }
+      );
     }
 
     const { error } = await admin

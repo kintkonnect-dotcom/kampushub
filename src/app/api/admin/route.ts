@@ -115,7 +115,6 @@ export async function POST(request: Request) {
         decision === "approved"
           ? "Your campus identity has been verified by KAMPUSHUB administration."
           : `Your verification request was rejected.${reviewNote ? ` Note: ${reviewNote}` : ""}`,
-      link: "/dashboard/profile",
     });
 
     await writeAuditLog({

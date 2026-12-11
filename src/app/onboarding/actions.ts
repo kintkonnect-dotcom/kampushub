@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { SelfAssignableRole } from "@/lib/types";
 import { onboardingSchema } from "@/lib/validations/schemas";
 
 export async function completeOnboardingAction(formData: {
@@ -15,7 +16,7 @@ export async function completeOnboardingAction(formData: {
   faculty: string;
   courseProgramme: string;
   studyLevel: string;
-  roles: string[];
+  roles: SelfAssignableRole[];
   institutionalEmail: string;
   idNumber: string;
   requestVerification: boolean;
@@ -41,28 +42,6 @@ export async function completeOnboardingAction(formData: {
   const supabase = await createServerSupabaseClient();
   const data = parsed.data;
 
-  const profileUpdates: Record<string, unknown> = {
-    full_name: data.fullName,
-    phone: data.phone || null,
-    bio: data.bio || null,
-    university_id: data.universityId,
-    onboarding_completed: true,
-  };
-
-  if (data.requestVerification && (data.institutionalEmail || data.idNumber)) {
-    profileUpdates.verification_status = "pending";
-  }
-
-  const { error: profileError } = await supabase
-    .from("profiles")
-    .update(profileUpdates)
-    .eq("id", ctx.userId);
-
-  if (profileError) {
-    console.error("Onboarding profile update failed", { code: profileError.code });
-    return { ok: false, error: "We couldn’t save your profile. Please try again." };
-  }
-
   const { error: educationError } = await supabase.from("profile_education").upsert(
     {
       user_id: ctx.userId,
@@ -79,17 +58,38 @@ export async function completeOnboardingAction(formData: {
     return { ok: false, error: "We couldn’t save your academic details. Please try again." };
   }
 
-  // Sync non-admin roles cleanly (admin role is never touched by user onboarding)
-  const existingNonAdminRoles = ctx.roles.filter((r) => r !== "admin");
-  const toRemove = existingNonAdminRoles.filter((r) => !data.roles.includes(r));
-  const toAdd = data.roles.filter((r) => !existingNonAdminRoles.includes(r));
+  const { error: profileError } = await supabase
+    .from("profiles")
+    .update({
+      full_name: data.fullName,
+      phone: data.phone || null,
+      bio: data.bio || null,
+      university_id: data.universityId,
+      onboarding_completed: true,
+    })
+    .eq("id", ctx.userId);
+
+  if (profileError) {
+    console.error("Onboarding profile update failed", { code: profileError.code });
+    return { ok: false, error: "We couldn’t save your profile. Please try again." };
+  }
+
+  const existingSelfAssignableRoles = ctx.roles.filter(
+    (role): role is "buyer" | "seller" => role === "buyer" || role === "seller"
+  );
+  const toRemove = existingSelfAssignableRoles.filter((role) => !data.roles.includes(role));
+  const toAdd = data.roles.filter((role) => !existingSelfAssignableRoles.includes(role));
 
   if (toRemove.length > 0) {
-    await supabase
+    const { error: roleDeleteError } = await supabase
       .from("user_roles")
       .delete()
       .eq("user_id", ctx.userId)
       .in("role", toRemove);
+    if (roleDeleteError) {
+      console.error("Onboarding role removal failed", { code: roleDeleteError.code });
+      return { ok: false, error: "We couldn’t update your account roles. Please try again." };
+    }
   }
 
   if (toAdd.length > 0) {
@@ -111,7 +111,7 @@ export async function completeOnboardingAction(formData: {
       university_id: data.universityId,
       institutional_email: data.institutionalEmail || null,
       id_number: data.idNumber || null,
-      role_requested: data.roles.includes("university_staff") ? "university_staff" : "student",
+      role_requested: "student",
       status: "pending",
     });
     if (verificationError) {

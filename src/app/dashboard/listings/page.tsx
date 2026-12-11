@@ -81,6 +81,7 @@ export default async function SellerListingsPage() {
           <SellerListingsManager
             categories={categories}
             products={products ?? []}
+            isAdmin={ctx.roles.includes("admin")}
           />
         )}
       </main>

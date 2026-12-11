@@ -35,6 +35,15 @@
 - `npm.cmd test`: passed with zero tests.
 - Production-build smoke check of `/dashboard/wallet` while signed out redirected to `/login?next=%2Fdashboard%2Fwallet`, as expected. Wallet content and payment/withdrawal actions could not be tested without an authorized signed-in account and configured database/payment environment.
 
+## 2026-12-10 — Seller listing submission navigation
+
+**Changed file:** `src/app/dashboard/listings/seller-listings-manager.tsx`.
+
+- Confirmed the product listing API inserts the listing server-side. The client previously navigated immediately to `/marketplace/{id}` after success, so the seller left the management page and could see a not-found/error state if the detail read failed.
+- Changed successful submission to reset the form, refresh the seller listing data, and show an explicit saved confirmation with an optional “View the listing” link. It no longer navigates away automatically.
+- The form currently sends `imageUrls: []`; actual file/image selection and upload are not implemented in this frontend.
+- Typecheck/lint/build could not be run in this environment: `node.exe` execution was blocked by Windows security as potentially unwanted software. No attempt was made to bypass that block. The listing upload flow could not be submitted end-to-end without an authorized seller account.
+
 **Latest recorded validation of the preceding application changes**
 
 - `npm.cmd run typecheck`: passed.

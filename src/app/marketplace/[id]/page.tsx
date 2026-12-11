@@ -16,10 +16,19 @@ export const dynamic = "force-dynamic";
 
 export default async function ProductDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{
+    payment?: string;
+    provider?: string;
+    reference?: string;
+    trxref?: string;
+    session_id?: string;
+    order_id?: string;
+  }>;
 }) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   if (!isServerSupabaseConfigured()) notFound();
 
   const auth = await getOptionalAuthContext();
@@ -43,6 +52,16 @@ export default async function ProductDetailPage({
   const images = (product.product_images ?? []).sort(
     (a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order
   );
+  const paymentProvider =
+    query.provider === "paystack" || query.provider === "stripe"
+      ? query.provider
+      : null;
+  const paymentReference =
+    paymentProvider === "stripe"
+      ? query.session_id ?? null
+      : paymentProvider === "paystack"
+        ? query.reference ?? query.trxref ?? null
+        : null;
 
   return (
     <div className="min-h-screen bg-[#f8fafc]">
@@ -157,6 +176,12 @@ export default async function ProductDetailPage({
               maxQuantity={Math.max(1, product.quantity)}
               isOwner={auth?.userId === product.seller_id}
               isAuthenticated={Boolean(auth)}
+              paymentReturn={{
+                provider: query.payment === "return" ? paymentProvider : null,
+                reference: query.payment === "return" ? paymentReference : null,
+                cancelled: query.payment === "cancelled",
+                orderId: query.payment === "cancelled" ? query.order_id ?? null : null,
+              }}
             />
           </div>
         </div>

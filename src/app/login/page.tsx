@@ -19,6 +19,23 @@ export default function LoginPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
+  function getSafeNextPath(): string | null {
+    const next = new URLSearchParams(window.location.search).get("next");
+    if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
+      return null;
+    }
+
+    try {
+      const target = new URL(next, window.location.origin);
+      if (target.origin !== window.location.origin || ["/login", "/register"].includes(target.pathname)) {
+        return null;
+      }
+      return `${target.pathname}${target.search}${target.hash}`;
+    } catch {
+      return null;
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -47,7 +64,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.replace("/auth/continue");
+      router.replace(getSafeNextPath() ?? "/auth/continue");
       router.refresh();
     } catch {
       setError("Unable to sign in right now. Please try again.");

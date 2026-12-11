@@ -68,7 +68,6 @@ export async function POST(request: Request) {
       type: "delivery_assigned",
       title: `Delivery partner assigned for ${order.order_number}`,
       body: `${ctx.profile.full_name} accepted your campus delivery.`,
-      link: `/dashboard/orders/${order.id}`,
     });
 
     return NextResponse.json({ ok: true, status: "assigned" });
@@ -194,7 +193,6 @@ export async function POST(request: Request) {
         type: "order_completed",
         title: `Order ${order.order_number} delivered`,
         body: "Thank you for confirming delivery on KAMPUSHUB.",
-        link: `/dashboard/orders/${order.id}`,
       }),
     ]);
 

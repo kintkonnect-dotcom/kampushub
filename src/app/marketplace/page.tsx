@@ -32,6 +32,7 @@ export default async function MarketplacePage({
   const category = params.category ?? "";
   const university = params.university ?? "";
   const maxPriceNaira = params.maxPrice ? Number(params.maxPrice) : null;
+  let marketplaceError = false;
 
   let categories: Array<{ id: string; name: string; slug: string }> = [];
   let universities: Array<{ id: string; name: string; short_name: string }> = [];
@@ -49,10 +50,20 @@ export default async function MarketplacePage({
 
   if (configured) {
     const supabase = await createServerSupabaseClient();
-    const [{ data: catData }, { data: uniData }] = await Promise.all([
+    const [
+      { data: catData, error: categoriesError },
+      { data: uniData, error: universitiesError },
+    ] = await Promise.all([
       supabase.from("categories").select("id, name, slug").eq("kind", "product").order("name"),
       supabase.from("universities").select("id, name, short_name").order("name"),
     ]);
+    if (categoriesError || universitiesError) {
+      marketplaceError = true;
+      console.error("Marketplace filters failed", {
+        categoriesCode: categoriesError?.code,
+        universitiesCode: universitiesError?.code,
+      });
+    }
     categories = catData ?? [];
     universities = uniData ?? [];
 
@@ -79,7 +90,11 @@ export default async function MarketplacePage({
       query = query.lte("price_kobo", Math.trunc(maxPriceNaira) * 100);
     }
 
-    const { data: prodData } = await query.limit(48);
+    const { data: prodData, error: productsError } = await query.limit(48);
+    if (productsError) {
+      marketplaceError = true;
+      console.error("Marketplace product query failed", { code: productsError.code });
+    }
     products = (prodData ?? []).map((p) => ({
       ...p,
       seller: Array.isArray(p.seller) ? p.seller[0] : p.seller,
@@ -110,12 +125,25 @@ export default async function MarketplacePage({
               Browse verified listings, negotiate offers, and check out safely in test mode.
             </p>
           </div>
-          {auth && (auth.roles.includes("seller") || auth.roles.includes("admin")) && (
+          {auth ? (
             <Link
-              href="/dashboard/listings"
+              href={
+                auth.roles.includes("seller") || auth.roles.includes("admin")
+                  ? "/dashboard/listings"
+                  : "/onboarding"
+              }
               className="inline-flex h-10 items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white hover:bg-[#0f766e]"
             >
-              Sell a Product
+              {auth.roles.includes("seller") || auth.roles.includes("admin")
+                ? "Sell a Product"
+                : "Set up a seller profile"}
+            </Link>
+          ) : (
+            <Link
+              href="/login"
+              className="inline-flex h-10 items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white hover:bg-[#0f766e]"
+            >
+              Sign in to sell
             </Link>
           )}
         </div>
@@ -184,7 +212,13 @@ export default async function MarketplacePage({
         </Card>
 
         {/* Product Grid */}
-        {products.length === 0 ? (
+        {marketplaceError ? (
+          <NoticeBanner
+            tone="danger"
+            title="Marketplace is temporarily unavailable"
+            message="We couldn’t load products or marketplace filters. Please try again later."
+          />
+        ) : products.length === 0 ? (
           <EmptyState
             title="No matching products found"
             description="Try clearing your search filters or check back as student sellers add new campus items."

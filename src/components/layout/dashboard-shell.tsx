@@ -4,25 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Bell,
-  Building2,
-  CalendarClock,
-  CreditCard,
-  Flag,
   GraduationCap,
-  LayoutDashboard,
   LogOut,
   Menu,
-  MessageSquare,
-  Package,
-  Settings,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Store,
-  Truck,
-  User,
-  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -65,53 +52,25 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
   };
 
   const allNavItems: NavItem[] = [
-    { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
     { href: "/marketplace", label: "Browse Marketplace", icon: ShoppingBag },
-    { href: "/assistant", label: "AI Campus Assistant", icon: Sparkles },
-    { href: "/dashboard/messages", label: "Messages & Offers", icon: MessageSquare },
-    { href: "/dashboard/orders", label: "Orders", icon: Package },
-    { href: "/dashboard/bookings", label: "Bookings & Inspections", icon: CalendarClock },
     {
       href: "/dashboard/listings",
       label: "My Listings",
       icon: Store,
-      roles: ["seller", "service_provider", "accommodation_agent"],
-    },
-    {
-      href: "/dashboard/deliveries",
-      label: "Campus Deliveries",
-      icon: Truck,
-      roles: ["delivery_partner", "seller"],
+      roles: ["seller"],
     },
     {
       href: "/dashboard/wallet",
       label: "Seller Wallet",
       icon: Wallet,
-      roles: ["seller", "service_provider"],
+      roles: ["seller"],
     },
-    { href: "/dashboard/subscriptions", label: "Subscriptions", icon: CreditCard },
-    {
-      href: "/dashboard/notifications",
-      label: "Notifications",
-      icon: Bell,
-      badgeCount: user.unreadNotifications,
-    },
-    { href: "/dashboard/reports", label: "Safety & Reports", icon: Flag },
-    { href: "/dashboard/profile", label: "Profile & Verification", icon: User },
-    { href: "/dashboard/settings", label: "Settings", icon: Settings },
   ];
 
   const navItems: NavItem[] = allNavItems.filter((item) => hasAny(item.roles));
 
   const adminItems: NavItem[] = isAdmin
-    ? [
-        { href: "/admin", label: "Admin Analytics", icon: ShieldCheck },
-        { href: "/admin/users", label: "Users & Verification", icon: Users },
-        { href: "/admin/moderation", label: "Moderation & Reports", icon: Flag },
-        { href: "/admin/finance", label: "Finance & Withdrawals", icon: Wallet },
-        { href: "/admin/subscriptions", label: "Plans & Commission", icon: Settings },
-        { href: "/admin/audit-logs", label: "Audit Logs", icon: Building2 },
-      ]
+    ? [{ href: "/admin", label: "Admin dashboard", icon: ShieldCheck }]
     : [];
 
   async function handleSignOut() {

@@ -14,7 +14,7 @@ export default async function AuthContinuePage() {
     redirect("/suspended");
   }
   if (ctx.roles.includes("admin")) {
-    redirect("/");
+    redirect("/admin");
   }
   if (
     !ctx.profileEducationAvailable ||

@@ -4,6 +4,7 @@ import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
 import { getSellerBalances, getUserWalletBalance } from "@/lib/ledger/service";
 import { getPaymentProvider, isPaymentProviderConfigured } from "@/lib/payments";
 import type { CheckoutSessionResult } from "@/lib/payments/types";
+import { getConfiguredAppOrigin } from "@/lib/app-origin";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { walletTopupSchema } from "@/lib/validations/schemas";
 
@@ -138,10 +139,13 @@ export async function POST(request: Request) {
 
   const paymentId = crypto.randomUUID();
   const amountKobo = parsed.data.amountNaira * 100;
-  const origin =
-    request.headers.get("origin") ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3000";
+  const origin = getConfiguredAppOrigin();
+  if (!origin) {
+    return NextResponse.json(
+      { error: "Set a valid NEXT_PUBLIC_APP_URL before starting checkout." },
+      { status: 503 }
+    );
+  }
   const successUrl =
     provider === "stripe"
       ? `${origin}/dashboard/wallet?provider=stripe&session_id={CHECKOUT_SESSION_ID}`

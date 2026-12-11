@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getApiAuthContext, requireCompletedProfile } from "@/lib/auth/api";
 import { calculateCommissionSplit } from "@/lib/ledger/service";
 import { getPaymentProvider, isPaymentProviderConfigured } from "@/lib/payments";
+import type { CheckoutSessionResult } from "@/lib/payments/types";
+import { getConfiguredAppOrigin } from "@/lib/app-origin";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { checkoutRequestSchema } from "@/lib/validations/schemas";
 
@@ -42,10 +44,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const origin =
-    request.headers.get("origin") ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3000";
+  const origin = getConfiguredAppOrigin();
+  if (!origin) {
+    return NextResponse.json(
+      { error: "Set a valid NEXT_PUBLIC_APP_URL before starting checkout." },
+      { status: 503 }
+    );
+  }
 
   const paymentId = crypto.randomUUID();
   const providerImpl = getPaymentProvider(provider);
@@ -77,24 +82,37 @@ export async function POST(request: Request) {
     const product = Array.isArray(order.product) ? order.product[0] : order.product;
     const successUrl =
       provider === "stripe"
-        ? `${origin}/dashboard/orders/${order.id}?provider=stripe&session_id={CHECKOUT_SESSION_ID}`
-        : `${origin}/dashboard/orders/${order.id}?provider=paystack`;
+        ? `${origin}/marketplace/${order.product_id}?payment=return&provider=stripe&session_id={CHECKOUT_SESSION_ID}`
+        : `${origin}/marketplace/${order.product_id}?payment=return&provider=paystack`;
+    const cancelUrl = `${origin}/marketplace/${order.product_id}?payment=cancelled&order_id=${encodeURIComponent(order.id)}`;
 
-    const session = await providerImpl.createCheckoutSession({
-      paymentId,
-      paymentKind: "order",
-      referenceId: order.id,
-      userId: ctx.userId,
-      customerEmail: ctx.email,
-      title: `KAMPUSHUB Order ${order.order_number}`,
-      description: product?.title ?? "Campus Marketplace Order",
-      amountKobo: grossAmountKobo,
-      currency: "NGN",
-      successUrl,
-      cancelUrl: `${origin}/dashboard/orders/${order.id}?cancelled=1`,
-    });
+    let session: CheckoutSessionResult;
+    try {
+      session = await providerImpl.createCheckoutSession({
+        paymentId,
+        paymentKind: "order",
+        referenceId: order.id,
+        userId: ctx.userId,
+        customerEmail: ctx.email,
+        title: `KAMPUSHUB Order ${order.order_number}`,
+        description: product?.title ?? "Campus Marketplace Order",
+        amountKobo: grossAmountKobo,
+        currency: "NGN",
+        successUrl,
+        cancelUrl,
+      });
+    } catch (error) {
+      console.error("Order checkout initialization failed", {
+        provider,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      return NextResponse.json(
+        { error: "Could not initialize test checkout. Your order remains unpaid." },
+        { status: 502 }
+      );
+    }
 
-    await admin.from("payments").insert({
+    const { error: paymentInsertError } = await admin.from("payments").insert({
       id: paymentId,
       user_id: ctx.userId,
       order_id: order.id,
@@ -110,10 +128,29 @@ export async function POST(request: Request) {
       is_test_mode: session.isTestMode,
     });
 
-    await admin
+    if (paymentInsertError) {
+      console.error("Order payment record creation failed", {
+        code: paymentInsertError.code,
+      });
+      return NextResponse.json(
+        { error: "Checkout could not be recorded. Your order remains unpaid; contact support before retrying." },
+        { status: 503 }
+      );
+    }
+
+    const { error: orderUpdateError } = await admin
       .from("orders")
       .update({ payment_status: "pending" })
       .eq("id", order.id);
+    if (orderUpdateError) {
+      console.error("Order payment status update failed", {
+        code: orderUpdateError.code,
+      });
+      return NextResponse.json(
+        { error: "Checkout was initialized but the order status could not be updated. Do not retry payment; contact support." },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       checkoutUrl: session.checkoutUrl,
