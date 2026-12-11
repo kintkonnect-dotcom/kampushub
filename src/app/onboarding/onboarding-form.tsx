@@ -25,26 +25,6 @@ const ROLE_OPTIONS: Array<{
     title: "Student / Seller",
     description: "List campus products, negotiate offers, ship orders, and track ledger earnings.",
   },
-  {
-    id: "service_provider",
-    title: "Service Provider",
-    description: "Offer skills (design, tutoring, repairs, photography, hair, laundry) and take bookings.",
-  },
-  {
-    id: "accommodation_agent",
-    title: "Accommodation Agent",
-    description: "Advertise hostels, rooms, and shared apartments and coordinate inspection requests.",
-  },
-  {
-    id: "delivery_partner",
-    title: "Delivery Partner",
-    description: "Accept open campus delivery jobs and confirm handovers using buyer PINs.",
-  },
-  {
-    id: "university_staff",
-    title: "University Staff",
-    description: "Browse verified listings, hire campus services, and purchase from student sellers.",
-  },
 ];
 
 export function OnboardingForm({
@@ -82,7 +62,9 @@ export function OnboardingForm({
   const [courseProgramme, setCourseProgramme] = React.useState(initialCourseProgramme);
   const [studyLevel, setStudyLevel] = React.useState(initialStudyLevel);
   const [selectedRoles, setSelectedRoles] = React.useState<SelfAssignableRole[]>(() => {
-    const valid = initialRoles.filter((r): r is SelfAssignableRole => r !== "admin");
+    const valid = initialRoles.filter(
+      (role): role is SelfAssignableRole => role === "buyer" || role === "seller"
+    );
     return valid.length > 0 ? valid : ["buyer"];
   });
   const [requestVerification, setRequestVerification] = React.useState(false);
@@ -241,7 +223,7 @@ export function OnboardingForm({
         <CardHeader>
           <CardTitle>2. Choose Your Campus Roles</CardTitle>
           <CardDescription>
-            You can select multiple roles (for example, both Buyer and Seller). Administrator access cannot be self-assigned.
+            You can choose Buyer and Seller access. Service, accommodation, delivery, staff, and administrator roles require authorization and cannot be self-assigned here.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">

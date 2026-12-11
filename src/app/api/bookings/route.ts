@@ -98,7 +98,6 @@ export async function POST(request: Request) {
     type: "booking_request",
     title: `New ${parsed.data.bookingType} request: ${title}`,
     body: `${ctx.profile.full_name} sent a request.`,
-    link: "/dashboard/bookings",
   });
 
   await writeAuditLog({
@@ -155,7 +154,6 @@ export async function PATCH(request: Request) {
     type: "booking_updated",
     title: `Booking marked ${body.status}`,
     body: `Your ${booking.booking_type} request status is now ${body.status}.`,
-    link: "/dashboard/bookings",
   });
 
   return NextResponse.json({ ok: true });

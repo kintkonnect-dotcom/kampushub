@@ -199,7 +199,6 @@ export async function POST(
         type: "new_message",
         title: `New message from ${ctx.profile.full_name}`,
         body: parsed.data.body.slice(0, 120),
-        link: `/dashboard/messages/${id}`,
       });
     }
   }

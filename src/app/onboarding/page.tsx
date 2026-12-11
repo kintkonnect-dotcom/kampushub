@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { OnboardingForm } from "@/app/onboarding/onboarding-form";
 import { NoticeBanner } from "@/components/ui/state-blocks";
 import { requireAuth } from "@/lib/auth/session";
@@ -10,12 +11,11 @@ export const dynamic = "force-dynamic";
 
 export default async function OnboardingPage() {
   const ctx = await requireAuth({ allowUnboarded: true });
-  if (
-    ctx.roles.includes("admin") ||
-    getProfileCompletionStatus(ctx.profile).complete
-  ) {
+  if (ctx.roles.includes("admin")) {
     redirect("/auth/continue");
   }
+  const profileComplete =
+    ctx.profileEducationAvailable && getProfileCompletionStatus(ctx.profile).complete;
 
   const supabase = await createServerSupabaseClient();
 
@@ -36,11 +36,18 @@ export default async function OnboardingPage() {
     <div className="min-h-screen bg-[#f8fafc] py-10 px-4">
       <div className="mx-auto max-w-3xl space-y-6">
         <div>
+          <Link href="/marketplace" className="text-sm font-medium text-teal-700 hover:underline">
+            Back to marketplace
+          </Link>
           <h1 className="text-2xl font-bold text-[#0f2942]">
-            Welcome to KAMPUSHUB, {ctx.profile.full_name}
+            {profileComplete
+              ? `Your KAMPUSHUB profile, ${ctx.profile.full_name}`
+              : `Welcome to KAMPUSHUB, ${ctx.profile.full_name}`}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Configure your campus community and roles to personalize your workspace.
+            {profileComplete
+              ? "Update your campus details and account roles, including your seller profile."
+              : "Configure your campus community and roles to personalize your workspace."}
           </p>
         </div>
 

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
+import { createClient } from "@/lib/supabase/client";
 import { formatNaira } from "@/lib/utils";
 
 interface ListingCategory {
@@ -26,7 +27,23 @@ interface SellerProduct {
 interface SellerListingsManagerProps {
   categories: ListingCategory[];
   products: SellerProduct[];
+  isAdmin: boolean;
 }
+
+interface CreatedListing {
+  id: string;
+  title: string;
+  status: string;
+  imagesSaved: boolean;
+}
+
+const MAX_LISTING_IMAGES = 5;
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
 
 function getApiError(payload: unknown): string | null {
   if (
@@ -43,18 +60,42 @@ function getApiError(payload: unknown): string | null {
 export function SellerListingsManager({
   categories,
   products,
+  isAdmin,
 }: SellerListingsManagerProps) {
   const router = useRouter();
   const [creating, setCreating] = React.useState(false);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [success, setSuccess] = React.useState<CreatedListing | null>(null);
 
   async function createListing(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setSuccess(null);
     setCreating(true);
 
-    const formData = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const imageInput = form.elements.namedItem("images");
+    const images = imageInput instanceof HTMLInputElement
+      ? Array.from(imageInput.files ?? [])
+      : [];
+
+    if (images.length > MAX_LISTING_IMAGES) {
+      setError(`Choose no more than ${MAX_LISTING_IMAGES} product photos.`);
+      setCreating(false);
+      return;
+    }
+
+    const invalidImage = images.find(
+      (image) => !IMAGE_EXTENSIONS[image.type] || image.size > MAX_IMAGE_SIZE_BYTES
+    );
+    if (invalidImage) {
+      setError("Product photos must be JPG, PNG, or WebP files no larger than 5 MB each.");
+      setCreating(false);
+      return;
+    }
+
     const payload = {
       kind: "product",
       title: formData.get("title"),
@@ -63,15 +104,46 @@ export function SellerListingsManager({
       condition: formData.get("condition"),
       priceNaira: Number(formData.get("priceNaira")),
       quantity: Number(formData.get("quantity")),
-      status: formData.get("status"),
-      imageUrls: [],
+      status: formData.get("status") ?? "active",
     };
 
+    let supabase: ReturnType<typeof createClient> | null = null;
+    const uploadedPaths: string[] = [];
+    let keepUploadedImages = false;
     try {
+      const imageUrls: string[] = [];
+      if (images.length > 0) {
+        supabase = createClient();
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser();
+
+        if (userError || !user) {
+          throw new Error("Your session expired. Sign in again before uploading product photos.");
+        }
+
+        for (const image of images) {
+          const extension = IMAGE_EXTENSIONS[image.type];
+          const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
+          const { error: uploadError } = await supabase.storage
+            .from("listing-images")
+            .upload(path, image, { contentType: image.type, cacheControl: "3600" });
+
+          if (uploadError) {
+            throw new Error("A product photo could not be uploaded. Please try again.");
+          }
+
+          uploadedPaths.push(path);
+          const { data } = supabase.storage.from("listing-images").getPublicUrl(path);
+          imageUrls.push(data.publicUrl);
+        }
+      }
+
       const response = await fetch("/api/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, imageUrls }),
       });
       const result: unknown = await response.json().catch(() => null);
       if (!response.ok) {
@@ -85,21 +157,41 @@ export function SellerListingsManager({
         "id" in result &&
         typeof result.id === "string"
       ) {
-        router.push(`/marketplace/${result.id}`);
+        const status =
+          "status" in result && typeof result.status === "string" ? result.status : "pending";
+        const imagesSaved =
+          !("imagesSaved" in result) || result.imagesSaved !== false;
+        keepUploadedImages = imagesSaved;
+        setSuccess({ id: result.id, title: String(payload.title), status, imagesSaved });
+        form.reset();
         router.refresh();
         return;
       }
       setError("The listing was saved, but its details couldn’t be loaded. Refresh and check your listings.");
+      keepUploadedImages = true;
       router.refresh();
-    } catch {
-      setError("We couldn’t connect to KAMPUSHUB. Check your connection and try again.");
+    } catch (uploadOrRequestError) {
+      setError(
+        uploadOrRequestError instanceof Error
+          ? uploadOrRequestError.message
+          : "We couldn’t connect to KAMPUSHUB. Check your connection and try again."
+      );
     } finally {
+      if (!keepUploadedImages && supabase && uploadedPaths.length > 0) {
+        const { error: cleanupError } = await supabase.storage
+          .from("listing-images")
+          .remove(uploadedPaths);
+        if (cleanupError) {
+          console.error("Unused listing photo cleanup failed", cleanupError.message);
+        }
+      }
       setCreating(false);
     }
   }
 
   async function toggleListing(product: SellerProduct) {
     setError(null);
+    setSuccess(null);
     setUpdatingId(product.id);
     try {
       const response = await fetch("/api/listings", {
@@ -108,7 +200,14 @@ export function SellerListingsManager({
         body: JSON.stringify({
           kind: "product",
           id: product.id,
-          status: product.status === "active" ? "paused" : "active",
+          status:
+            product.status === "active"
+              ? "paused"
+              : product.status === "draft"
+                ? isAdmin
+                  ? "active"
+                  : "pending"
+                : "active",
         }),
       });
       const result: unknown = await response.json().catch(() => null);
@@ -135,11 +234,54 @@ export function SellerListingsManager({
         </CardHeader>
         <CardContent>
           <form onSubmit={createListing} className="space-y-4">
+            {success && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+              >
+                <p className="font-semibold">“{success.title}” was saved.</p>
+                <p className="mt-1">
+                  {success.status === "pending"
+                    ? "It will appear in the public marketplace after admin approval."
+                    : success.status === "active"
+                      ? "It is available in the public marketplace."
+                      : "It was saved as a draft and is not public."}
+                </p>
+                {!success.imagesSaved && (
+                  <p className="mt-1">The listing was saved, but its photos could not be attached.</p>
+                )}
+                <p className="mt-1">
+                  Preview:{" "}
+                  <Link
+                    href={`/marketplace/${success.id}`}
+                    className="font-semibold underline underline-offset-2"
+                  >
+                    View listing
+                  </Link>
+                </p>
+              </div>
+            )}
             {error && (
               <p role="alert" aria-live="polite" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                 {error}
               </p>
             )}
+            <div className="space-y-1.5">
+              <Label htmlFor="images">Product photos (up to 5)</Label>
+              <Input
+                id="images"
+                name="images"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={creating}
+                className="h-auto py-2"
+              />
+              <p className="text-xs text-slate-500">
+                JPG, PNG, or WebP; maximum 5 MB per photo. Photos are optional.
+              </p>
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="title">Product name</Label>
               <Input id="title" name="title" minLength={3} maxLength={140} required />
@@ -203,21 +345,27 @@ export function SellerListingsManager({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="quantity">Quantity</Label>
-                <Input id="quantity" name="quantity" type="number" min={0} max={10000} step={1} defaultValue={1} required />
+                <Input id="quantity" name="quantity" type="number" min={1} max={10000} step={1} defaultValue={1} required />
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="status">Listing status</Label>
-              <select
-                id="status"
-                name="status"
-                defaultValue="active"
-                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-              >
-                <option value="active">Publish now</option>
-                <option value="draft">Save as draft</option>
-              </select>
-            </div>
+            {isAdmin ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="status">Listing status</Label>
+                <select
+                  id="status"
+                  name="status"
+                  defaultValue="active"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="active">Publish now</option>
+                  <option value="draft">Save as draft</option>
+                </select>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                New seller listings are submitted for admin approval before appearing publicly.
+              </p>
+            )}
             <Button type="submit" className="w-full" disabled={creating} aria-busy={creating}>
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Store className="h-4 w-4" />}
               {creating ? "Saving listing…" : "Create listing"}
@@ -250,7 +398,7 @@ export function SellerListingsManager({
                     <span className="text-xs text-slate-500">Quantity: {product.quantity}</span>
                   </div>
                 </div>
-                {product.status !== "suspended" && (
+                {["active", "paused", "draft"].includes(product.status) && (
                   <Button
                     type="button"
                     variant="outline"
@@ -259,7 +407,13 @@ export function SellerListingsManager({
                     onClick={() => toggleListing(product)}
                   >
                     {updatingId === product.id && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {product.status === "active" ? "Pause" : "Activate"}
+                    {product.status === "active"
+                      ? "Pause"
+                      : product.status === "draft"
+                        ? isAdmin
+                          ? "Publish"
+                          : "Submit for approval"
+                        : "Activate"}
                   </Button>
                 )}
               </div>

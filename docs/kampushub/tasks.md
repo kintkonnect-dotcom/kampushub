@@ -13,7 +13,7 @@ This is a prioritized implementation checklist, not evidence that a task is comp
 
 ## P1 — Complete marketplace commerce journey
 
-- [x] Keep product discovery/search/filter and a seller listing create/manage surface on existing routes.
+- [x] Keep product discovery/search/filter and a seller listing create/manage surface on existing routes. Successful listing creation now stays on the seller page with confirmation instead of auto-navigating to the detail route.
 - [ ] Validate listing creation/editing, image upload policies, ownership, moderation, and profile-completion gates against the deployed schema.
 - [ ] Build/test buyer order history and fulfilment states using existing orders, delivery, notifications, and payment APIs; do not create duplicate tables/routes.
 - [ ] Test booking creation and lifecycle, including nullable notification-recipient edge case and existing authorization.

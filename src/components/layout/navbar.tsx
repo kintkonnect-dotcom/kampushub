@@ -90,10 +90,10 @@ export function Navbar({ user }: NavbarProps) {
         <div className="hidden md:flex items-center gap-2.5">
           {user ? (
               <Link
-                href="/auth/continue"
+                href={user.isAdmin ? "/admin" : "/onboarding"}
                 className="inline-flex h-9 items-center justify-center rounded-md bg-[#0d9488] px-3 text-sm font-medium text-white transition-colors hover:bg-[#0f766e]"
               >
-                My Campus
+                {user.isAdmin ? "Admin dashboard" : "My profile"}
               </Link>
           ) : (
             <>
@@ -146,11 +146,11 @@ export function Navbar({ user }: NavbarProps) {
           <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
             {user ? (
               <Link
-                href="/auth/continue"
+                href={user.isAdmin ? "/admin" : "/onboarding"}
                 onClick={() => setMobileOpen(false)}
                 className="flex h-10 w-full items-center justify-center rounded-md bg-[#0d9488] px-4 text-sm font-medium text-white"
               >
-                My Campus ({user.fullName})
+                {user.isAdmin ? "Admin dashboard" : `My profile (${user.fullName})`}
               </Link>
             ) : (
               <>

@@ -7,13 +7,20 @@ export type UserRole =
   | "university_staff"
   | "admin";
 
-export type SelfAssignableRole = Exclude<UserRole, "admin">;
+export type SelfAssignableRole = "buyer" | "seller";
 
 export type VerificationStatus = "unverified" | "pending" | "verified" | "rejected";
 
 export type ProductCondition = "new" | "like_new" | "used" | "refurbished";
 
-export type ProductStatus = "draft" | "active" | "paused" | "sold_out" | "suspended";
+export type ProductStatus =
+  | "draft"
+  | "pending"
+  | "active"
+  | "paused"
+  | "sold_out"
+  | "suspended"
+  | "rejected";
 
 export type PropertyType =
   | "hostel"

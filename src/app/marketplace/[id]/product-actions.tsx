@@ -16,6 +16,7 @@ export function ProductActions({
   maxQuantity,
   isOwner,
   isAuthenticated,
+  paymentReturn,
 }: {
   productId: string;
   sellerId: string;
@@ -24,6 +25,12 @@ export function ProductActions({
   maxQuantity: number;
   isOwner: boolean;
   isAuthenticated: boolean;
+  paymentReturn: {
+    provider: "paystack" | "stripe" | null;
+    reference: string | null;
+    cancelled: boolean;
+    orderId: string | null;
+  };
 }) {
   const router = useRouter();
   const [quantity, setQuantity] = React.useState(1);
@@ -38,8 +45,103 @@ export function ProductActions({
   const [reportReason, setReportReason] = React.useState("");
   const [reportDetails, setReportDetails] = React.useState("");
   const [showReport, setShowReport] = React.useState(false);
-  const [loading, setLoading] = React.useState<"order" | "chat" | "report" | null>(null);
+  const [loading, setLoading] = React.useState<"order" | "checkout" | "chat" | "report" | null>(null);
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [pendingOrderId, setPendingOrderId] = React.useState<string | null>(
+    paymentReturn.cancelled ? paymentReturn.orderId : null
+  );
+  const verificationAttempted = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (!paymentReturn.provider || !paymentReturn.reference) return;
+    const attemptKey = `${paymentReturn.provider}:${paymentReturn.reference}`;
+    if (verificationAttempted.current === attemptKey) return;
+    verificationAttempted.current = attemptKey;
+
+    async function verifyPaymentReturn() {
+      try {
+        const response = await fetch("/api/payments/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: paymentReturn.provider,
+            reference: paymentReturn.reference,
+          }),
+        });
+        const result: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          const message =
+            typeof result === "object" &&
+            result !== null &&
+            "error" in result &&
+            typeof result.error === "string"
+              ? result.error
+              : "Payment is not confirmed yet.";
+          setFeedback({
+            type: "err",
+            text: `${message} The order remains unpaid until the server verifies payment.`,
+          });
+          return;
+        }
+        setFeedback({
+          type: "ok",
+          text: "Payment verified by the server. Your order is confirmed.",
+        });
+      } catch {
+        setFeedback({
+          type: "err",
+          text: "Payment confirmation is pending. The order remains unpaid until the server verifies it.",
+        });
+      }
+    }
+
+    void verifyPaymentReturn();
+  }, [paymentReturn.provider, paymentReturn.reference]);
+
+  async function startOrderCheckout(orderId: string) {
+    setLoading("checkout");
+    setFeedback(null);
+    try {
+      const response = await fetch("/api/payments/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentKind: "order",
+          referenceId: orderId,
+          provider: "paystack",
+        }),
+      });
+      const result: unknown = await response.json().catch(() => null);
+      if (
+        !response.ok ||
+        typeof result !== "object" ||
+        result === null ||
+        !("checkoutUrl" in result) ||
+        typeof result.checkoutUrl !== "string"
+      ) {
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : "Could not start Paystack test checkout.";
+        setFeedback({
+          type: "err",
+          text: `Order created but remains unpaid. ${message}`,
+        });
+        return;
+      }
+      window.location.assign(result.checkoutUrl);
+    } catch {
+      setFeedback({
+        type: "err",
+        text: "Order created but remains unpaid. We couldn’t reach checkout; retry when ready.",
+      });
+    } finally {
+      setLoading(null);
+    }
+  }
 
   if (!isAuthenticated) {
     return (
@@ -48,7 +150,13 @@ export function ProductActions({
           <p className="text-sm text-slate-600">
             Sign in to message the seller, negotiate a price offer, or place an order.
           </p>
-          <Button className="w-full" variant="accent" onClick={() => router.push("/login")}>
+          <Button
+            className="w-full"
+            variant="accent"
+            onClick={() =>
+              router.push(`/login?next=${encodeURIComponent(`/marketplace/${productId}`)}`)
+            }
+          >
             Sign in to Buy or Negotiate
           </Button>
         </CardContent>
@@ -93,7 +201,10 @@ export function ProductActions({
         setFeedback({ type: "err", text: json.error ?? "Unable to start conversation." });
         return;
       }
-      router.push(`/dashboard/messages/${json.conversationId}`);
+      setFeedback({
+        type: "ok",
+        text: "Your message was submitted. The in-app inbox is not available yet, so replies cannot be viewed here.",
+      });
     } catch {
       setFeedback({ type: "err", text: "Network error while starting conversation." });
     } finally {
@@ -122,7 +233,12 @@ export function ProductActions({
         setFeedback({ type: "err", text: json.error ?? "Unable to create order." });
         return;
       }
-      router.push(`/dashboard/orders/${json.orderId}`);
+      if (typeof json.orderId !== "string") {
+        setFeedback({ type: "err", text: "Order could not be confirmed. Please refresh before retrying." });
+        return;
+      }
+      setPendingOrderId(json.orderId);
+      await startOrderCheckout(json.orderId);
     } catch {
       setFeedback({ type: "err", text: "Network error while creating order." });
     } finally {
@@ -172,6 +288,25 @@ export function ProductActions({
           }`}
         >
           {feedback.text}
+        </div>
+      )}
+      {paymentReturn.cancelled && (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          Checkout was cancelled. No payment has been confirmed.{" "}
+          {pendingOrderId
+            ? "Retry checkout for this unpaid order below."
+            : "Create a new order if you want to try again."}
+        </div>
+      )}
+      {paymentReturn.provider && !paymentReturn.reference && (
+        <div
+          role="status"
+          className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"
+        >
+          Waiting for the payment provider reference. The order is not marked paid.
         </div>
       )}
 
@@ -232,20 +367,39 @@ export function ProductActions({
             </div>
 
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm flex items-center justify-between">
-              <span className="text-slate-600">Total ({quantity}x)</span>
+              <span className="text-slate-600">
+                Total ({quantity}x{deliveryMethod === "campus_delivery" ? ", delivery included" : ""})
+              </span>
               <span className="font-bold text-[#0f2942]">
-                {formatNaira(priceKobo * quantity)}
+                {formatNaira(
+                  priceKobo * quantity + (deliveryMethod === "campus_delivery" ? 50000 : 0)
+                )}
               </span>
             </div>
 
             <Button type="submit" className="w-full" variant="accent" disabled={loading !== null}>
-              {loading === "order" ? (
+              {loading === "order" || loading === "checkout" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <ShoppingBag className="h-4 w-4" />
               )}
-              Create Order & Proceed to Test Checkout
+              {loading === "checkout"
+                ? "Starting Paystack test checkout…"
+                : loading === "order"
+                  ? "Creating order…"
+                  : "Create Order & Pay with Paystack Test Checkout"}
             </Button>
+            {pendingOrderId && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={loading !== null}
+                onClick={() => void startOrderCheckout(pendingOrderId)}
+              >
+                Retry Paystack test checkout for unpaid order
+              </Button>
+            )}
           </form>
         </CardContent>
       </Card>

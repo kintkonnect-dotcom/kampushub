@@ -128,7 +128,6 @@ export async function POST(request: Request) {
     type: "order_created",
     title: `New order ${order.order_number} awaiting payment`,
     body: `${ctx.profile.full_name} created an order for ${product.title}.`,
-    link: `/dashboard/orders/${order.id}`,
   });
 
   await writeAuditLog({

@@ -228,7 +228,6 @@ export async function POST(request: Request) {
     type: "new_message",
     title: `New message from ${ctx.profile.full_name}`,
     body: parsed.data.subject,
-    link: `/dashboard/messages/${conv.id}`,
   });
 
   return NextResponse.json({ conversationId: conv.id });
