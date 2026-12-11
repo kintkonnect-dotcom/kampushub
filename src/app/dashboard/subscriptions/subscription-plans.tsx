@@ -13,8 +13,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Label, Select } from "@/components/ui/input";
-import type { PaymentProviderOption, SupportedPaymentProvider } from "@/lib/payments/types";
+import type { getAvailablePaymentProviders } from "@/lib/payments";
+import type { SupportedPaymentProvider } from "@/lib/payments/types";
 import { formatNaira } from "@/lib/utils";
+
+type PaymentProviderOption = ReturnType<typeof getAvailablePaymentProviders>[number];
 
 interface SubscriptionPlan {
   id: string;
