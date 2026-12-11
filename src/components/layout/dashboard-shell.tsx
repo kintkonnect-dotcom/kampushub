@@ -7,6 +7,7 @@ import {
   CreditCard,
   GraduationCap,
   Home,
+  LayoutDashboard,
   LogOut,
   Menu,
   Bell,
@@ -59,6 +60,7 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
   };
 
   const allNavItems: NavItem[] = [
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/", label: "Home", icon: Home },
     { href: "/marketplace", label: "Browse Marketplace", icon: ShoppingBag },
     { href: "/dashboard/profile", label: "My Profile", icon: UserRound },
